@@ -16,6 +16,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\FabrCore.Sdk\FabrCore.Sdk.csproj" />
+    <Compile Include="..\..\docs\skills\fabrcore-connections\assets\GraphMailPlugin.cs" Link="Samples\GraphMailPlugin.cs" />
+    <Compile Include="..\..\docs\skills\fabrcore-connections\assets\GraphMailTools.cs" Link="Samples\GraphMailTools.cs" />
   </ItemGroup>
 
 </Project>

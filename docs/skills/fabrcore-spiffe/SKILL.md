@@ -81,7 +81,7 @@ Copy or adapt assets when implementing examples:
   feature through `FabrCoreServerOptions` as shown in `references/setup.md`.
 - `assets/sql-evidence-store-schema.sql` — starter schema for a SQL append-only evidence store provider.
 - `assets/custom-signer-template.cs` — template for an `IVerifiableExecutionSigner`.
-- `assets/external-effect-plugin-template.cs` — plugin pattern for recording DB/API effects through the SDK helper extensions on `IVerifiableExecutionContext`.
+- [External effect plugin](assets/external-effect-plugin-template.cs) uses `FabrCorePlugin` and the SDK helpers on `IVerifiableExecutionContext`. On SDK v2.2.4, implement `IFabrCorePlugin` and resolve the context in `InitializeAsync`.
 
 ## Implementation Rules
 

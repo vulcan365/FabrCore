@@ -126,12 +126,14 @@ public abstract partial class FabrCoreAgentProxy
         cancellationToken.ThrowIfCancellationRequested();
 
         var registry = serviceProvider.GetRequiredService<FabrCoreToolRegistry>();
-        var resolved = await registry.ResolveToolScopeAsync(
+        var resolved = await registry.ResolveToolScopeCoreAsync(
             serviceProvider,
             options.Plugins,
             options.Tools,
             config,
             fabrcoreAgentHost,
+            Connections,
+            requireAll: true,
             cancellationToken);
 
         var resources = new List<IAsyncDisposable> { resolved };

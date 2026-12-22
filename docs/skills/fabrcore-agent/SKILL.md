@@ -11,11 +11,18 @@ metadata:
 ## Optional authenticated connections
 
 The proxy's protected `Connections` facade obtains tokens or authenticated HTTP
-clients for declared connection aliases. Read
+clients for connection aliases. Read
 [fabrcore-connections](../fabrcore-connections/SKILL.md) for principal ownership,
 explicit agent grants, application credentials, Agent ID, and blueprint bindings.
 Prefer `Connections.GetHttpClientAsync(alias, resource, ct)` in trusted code;
 never expose token retrieval as a model tool. Diagnostic turns deny access.
+
+For configured plugins and static tools, keep `ResolveConfiguredToolsAsync()`.
+Plugins deriving from `FabrCorePlugin` can call `Connections` directly. Static
+methods take an `IAgentConnections` parameter. Existing `IFabrCorePlugin`
+implementations can resolve it in `InitializeAsync`. No plugin lookup is needed. See the
+[Graph examples and older SDK fallback](../fabrcore-connections/references/integration.md#connections-in-plugins-and-standalone-tools)
+before targeting a released package. v2.2.4 lacks automatic binding.
 
 ## Operator diagnostics in the 2.0 release
 
@@ -35,7 +42,7 @@ its NuGet configuration belongs in the concrete plugin's `Configure` method.
 
 ## FabrCore 2.0 baseline
 
-Target FabrCore.Sdk 2.0.0 on .NET 10. Ordinary agents, tools and compaction work without SQL. Default standalone state is lost on restart; use configured durable Orleans storage for persistence. Integrated long-term Memory requires Host SQL mode and explicit agent scope/plugin selection.
+The baseline examples target FabrCore.Sdk 2.0.0 on .NET 10. Check the version guidance above for tool connections. Ordinary agents, tools and compaction work without SQL. Default standalone state is lost on restart. Use configured durable Orleans storage for persistence. Integrated long-term Memory requires Host SQL mode and explicit agent scope/plugin selection.
 
 Build agents by extending `FabrCoreAgentProxy` — the base class that connects your business logic to Orleans grains, LLM clients, tools, and inter-agent messaging.
 
@@ -238,7 +245,7 @@ public override async Task OnInitialize()
 ```
 
 **`ResolveConfiguredToolsAsync()`** must be called before `CreateChatClientAgent` — tools are NOT auto-resolved. It:
-- Resolves plugins from `config.Plugins` via `[PluginAlias]` (calls `InitializeAsync` on each)
+- Resolves plugins from `config.Plugins` via `[PluginAlias]` and initializes each instance. `FabrCorePlugin` runs the optional `OnInitializeAsync()` hook.
 - Resolves standalone tools from `config.Tools` via `[ToolAlias]`
 - Connects MCP servers from `config.McpServers` and discovers their tools
 - Returns all tools as `List<AITool>`
@@ -895,7 +902,7 @@ var agentConfig = new AgentConfiguration
     ],
     Args = new Dictionary<string, string>
     {
-        ["weather:ApiKey"] = "abc123",
+        ["weather:Units"] = "metric",
         ["_CompactionEnabled"] = "true"
     }
 };

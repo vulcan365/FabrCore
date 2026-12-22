@@ -5,7 +5,6 @@ using FabrCore.Core.VerifiableExecution;
 using FabrCore.Sdk;
 using FabrCore.Sdk.VerifiableExecution;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 namespace FabrCore.SampleApp.Surface;
 
@@ -13,7 +12,7 @@ namespace FabrCore.SampleApp.Surface;
 [Description("In-memory fake domain data plugin for SurfaceApp demo leaf agents.")]
 [FabrCoreCapabilities("Returns and mutates seeded fake domain records, handoff guidance, and decision rules while recording demo DB effects for verifiable execution.")]
 [FabrCoreNote("Demo-only plugin. It does not call a real API or database, but records in-memory fake operations as external effects when verifiable execution is enabled.")]
-public sealed class SurfaceDemoDomainPlugin : IFabrCorePlugin
+public sealed class SurfaceDemoDomainPlugin : FabrCorePlugin
 {
     public const string Alias = "surface-demo-domain-data";
 
@@ -24,23 +23,20 @@ public sealed class SurfaceDemoDomainPlugin : IFabrCorePlugin
 
     private InMemorySurfaceDemoDomainStore store = default!;
     private IVerifiableExecutionContext? evidence;
-    private ILogger<SurfaceDemoDomainPlugin> logger = default!;
     private string agentHandle = string.Empty;
 
-    public Task InitializeAsync(AgentConfiguration config, IServiceProvider serviceProvider)
+    protected override Task OnInitializeAsync()
     {
-        store = serviceProvider.GetRequiredService<InMemorySurfaceDemoDomainStore>();
-        evidence = serviceProvider.GetService<IVerifiableExecutionContext>();
-        logger = serviceProvider.GetRequiredService<ILogger<SurfaceDemoDomainPlugin>>();
+        store = Services.GetRequiredService<InMemorySurfaceDemoDomainStore>();
+        evidence = Services.GetService<IVerifiableExecutionContext>();
 
-        var agentHost = serviceProvider.GetRequiredService<IFabrCoreAgentHost>();
-        agentHandle = agentHost.GetHandle();
+        agentHandle = AgentHost.GetHandle();
         if (string.IsNullOrWhiteSpace(agentHandle))
         {
-            agentHandle = config.Handle ?? "surface-demo-domain-agent";
+            agentHandle = Config.Handle ?? "surface-demo-domain-agent";
         }
 
-        store.Seed(agentHandle, BuildSeed(config));
+        store.Seed(agentHandle, BuildSeed(Config));
         return Task.CompletedTask;
     }
 
@@ -156,7 +152,7 @@ public sealed class SurfaceDemoDomainPlugin : IFabrCorePlugin
             subject: subject,
             effect: effect,
             metadata: metadata,
-            logger: logger,
+            logger: Logger,
             cancellationToken: CancellationToken.None);
 
         return result.Value!;

@@ -1,9 +1,5 @@
 using System.ComponentModel;
-using FabrCore.Core;
-using FabrCore.Core.VerifiableExecution;
 using FabrCore.Sdk;
-using FabrCore.Sdk.VerifiableExecution;
-using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// {{PLUGIN_DESCRIPTION}}
@@ -12,46 +8,15 @@ using Microsoft.Extensions.Logging;
 [Description("{{PLUGIN_DESCRIPTION}}")]
 [FabrCoreCapabilities("{{PLUGIN_CAPABILITIES}}")]
 [FabrCoreNote("{{PLUGIN_NOTE}}")]
-public class {{PLUGIN_NAME}} : IFabrCorePlugin
+public sealed class {{PLUGIN_NAME}} : FabrCorePlugin
 {
-    private IFabrCoreAgentHost _agentHost = default!;
-    private IVerifiableExecutionContext? _verifiableExecution;
-    private ILogger<{{PLUGIN_NAME}}> _logger = default!;
-
-    public Task InitializeAsync(AgentConfiguration config, IServiceProvider serviceProvider)
-    {
-        _agentHost = serviceProvider.GetRequiredService<IFabrCoreAgentHost>();
-        _verifiableExecution = serviceProvider.GetService<IVerifiableExecutionContext>();
-        _logger = serviceProvider.GetRequiredService<ILogger<{{PLUGIN_NAME}}>>();
-
-        // Read plugin-specific settings from config.Args using "{{PLUGIN_ALIAS}}:Key" convention
-        // var apiKey = config.GetPluginSetting("{{PLUGIN_ALIAS}}", "ApiKey");
-
-        return Task.CompletedTask;
-    }
-
     [Description("{{TOOL_DESCRIPTION}}")]
-    public async Task<string> {{TOOL_NAME}}(
+    public string {{TOOL_NAME}}(
         [Description("{{PARAM_DESCRIPTION}}")] string input)
     {
-        _logger.LogInformation("{{TOOL_NAME}} called with: {Input}", input);
-
-        // Set status message shown to client during long operations (instead of "Thinking..")
-        _agentHost.SetStatusMessage("Processing..");
-        try
-        {
-            var result = await _verifiableExecution.RecordLibraryCallAsync(
-                operation: "{{TOOL_NAME}}",
-                componentName: "{{PLUGIN_NAME}}",
-                method: "{{TOOL_NAME}}",
-                call: () => Task.FromResult("result"));
-
-            return result.Value ?? "result";
-        }
-        finally
-        {
-            _agentHost.SetStatusMessage(null); // revert to default
-        }
+        // Replace this example with your tool logic. For authenticated calls
+        // see fabrcore-connections/assets/GraphMailPlugin.cs.
+        return GetSetting("Prefix", "") + input;
     }
 }
 
@@ -59,6 +24,6 @@ public class {{PLUGIN_NAME}} : IFabrCorePlugin
 // {
 //   "Plugins": ["{{PLUGIN_ALIAS}}"],
 //   "Args": {
-//     "{{PLUGIN_ALIAS}}:ApiKey": "your-key"
+//     "{{PLUGIN_ALIAS}}:Prefix": "Result: "
 //   }
 // }

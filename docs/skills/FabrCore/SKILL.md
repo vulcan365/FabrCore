@@ -50,7 +50,7 @@ before adding application-level Data Protection setup.
 | Agent Harness | Todos, plan/execute modes, iteration loop, background delegation | `CreateFabrCoreHarnessAgent()`, `FabrCoreHarnessResult`, `HarnessLoopMode` | fabrcore-harness |
 | Harness Skills | Principal-scoped, exact-version managed Agent Skills | `_HarnessSkills`, `FabrCoreStoredAgentSkillsSource`, `AgentSkillsProvider` | fabrcore-harness, fabrcore-server |
 | Background Delegation | Model-driven fan-out to other agents | `FabrCoreBackgroundAgent`, `AgentRosterBuilder` | fabrcore-harness |
-| Plugin | Stateful tool collection | `IFabrCorePlugin` | fabrcore-plugins-tools |
+| Plugin | Stateful tool collection | `FabrCorePlugin` (updated SDK) or `IFabrCorePlugin` | [fabrcore-plugins-tools](../fabrcore-plugins-tools/SKILL.md) |
 | C# scripting | Per-plugin NuGet environments and fresh worker processes | `CSharpScriptingPluginBase`, `AddFabrCoreScripting()` | [fabrcore-scripting](../fabrcore-scripting/SKILL.md) |
 | Standalone Tool | Single static method | `[ToolAlias]` attribute | fabrcore-plugins-tools |
 | Registry Metadata | Capabilities & notes | `[FabrCoreCapabilities]`, `[FabrCoreNote]` | fabrcore-agent, fabrcore-plugins-tools |
@@ -174,7 +174,7 @@ variables use the normal .NET double-underscore form, for example
 ```csharp
 using FabrCore.Core;          // AgentMessage, AgentConfiguration, MessageKind
 using FabrCore.Core.Acl;      // IAclEvaluator, PermissionGrant, AclPrincipal, FabrPermissions
-using FabrCore.Sdk;           // FabrCoreAgentProxy, StateReadResult, IFabrCoreAgentHost, IFabrCorePlugin, IFabrCoreStorageProvider, IFabrCoreHostApiClient
+using FabrCore.Sdk;           // FabrCoreAgentProxy, FabrCorePlugin, IFabrCoreAgentHost, IFabrCorePlugin, IFabrCoreStorageProvider, IFabrCoreHostApiClient
 using FabrCore.Host;          // AddFabrCoreServer, UseFabrCoreServer, FabrCoreServerOptions
 using Microsoft.Agents.AI;    // AIAgent, AgentSession, ChatClientAgent
 using Microsoft.Extensions.AI; // ChatMessage, ChatRole, IChatClient, AITool
@@ -205,7 +205,7 @@ Prefer agent custom state (`GetStateAsync`, `TryGetStateAsync`, `SetState`, `Flu
 
 Use the asset templates in `assets/` to quickly scaffold new components:
 - `assets/agent-template.cs` — Agent class template
-- `assets/plugin-template.cs` — Plugin class template
+- [Plugin class template](assets/plugin-template.cs) uses `FabrCorePlugin`. For SDK v2.2.4 keep `IFabrCorePlugin` and see [plugin compatibility](../fabrcore-plugins-tools/SKILL.md#existing-ifabrcoreplugin-implementations).
 - `assets/tool-template.cs` — Standalone tool template
 - `assets/server-program.cs` — Server Program.cs
 - `assets/fabrcore-json-openai.json` — OpenAI provider config

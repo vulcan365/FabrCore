@@ -1,4 +1,17 @@
-# Unreleased — hunter reliability
+# Unreleased
+
+## Agent connections in tools
+
+Derive new plugins from `FabrCorePlugin` for `Connections`, `AgentHost`, `Config`,
+`Logger`, `Services` and alias-specific settings. Override `OnInitializeAsync()`
+only when setup is needed. Existing `IFabrCorePlugin` implementations work unchanged.
+
+Proxy-resolved static tools and plugin methods can declare an `IAgentConnections`
+parameter. The SDK supplies the owning agent's facade and hides it from the model.
+Plugins can also resolve it in `InitializeAsync`. See the
+[Entra Agent ID and Graph examples](docs/connections-and-microsoft-integration.md#connections-in-plugins-and-standalone-tools).
+
+## Hunter reliability
 
 - Durable compaction partitions oversized interactions into bounded reference-text fragments, then validates and commits a combined
   handover atomically. Original history remains intact on failure; tool protocol is never partially replaced.
