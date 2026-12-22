@@ -1,6 +1,6 @@
 ---
 name: fabrcore-connections
-description: "Implement optional FabrCore connections for user OAuth, application credentials, Entra Agent ID, authenticated MCP, and handle-addressable Copilot Studio or Work IQ agents. Use for external client consent, SDK token access, connectedAgents blueprints, and encrypted cloud handoffs; inbound Copilot channels and A2A exposure have separate skills."
+description: "Use FabrCore connections from agents, FabrCorePlugin, IFabrCorePlugin and static ToolAlias methods. Covers Microsoft Graph, Entra Agent ID, user OAuth, app credentials, authenticated MCP, outbound Copilot Studio or Work IQ, connectedAgents blueprints and encrypted client handoffs."
 metadata:
   author: FabrCore
   version: 2.0.0
@@ -19,11 +19,31 @@ by local protocol tests.
 | Request | Implementation |
 | --- | --- |
 | Call an API from trusted agent code | `Connections.GetHttpClientAsync(alias, resource, ct)`; use `GetAccessTokenAsync` only for SDKs requiring a raw token |
+| Call Graph from a plugin or static tool | [Setup and SDK compatibility](references/integration.md#connections-in-plugins-and-standalone-tools), [plugin](assets/GraphMailPlugin.cs), [static tool](assets/GraphMailTools.cs) |
 | Authenticate an HTTP MCP server | `McpServerConfig.Connection` and `Resource`; see [MCP](../fabrcore-mcp/SKILL.md) |
 | Call Copilot Studio by FabrCore handle | `remote-agent`, provider `copilot-studio`, published direct-connect URL, Studio Client SDK |
 | Call Work IQ reasoning by handle | `remote-agent`, provider `work-iq`, A2A 1.0; MCP/API tools also use generic connections |
 | Let Copilot Studio call FabrCore | [Inbound A2A](../fabrcore-a2a/SKILL.md) |
 | Let people chat with FabrCore in Copilot/Teams | [Microsoft 365 channel addon](../fabrcore-microsoft365copilot/SKILL.md) |
+
+## Give tools the agent's connections
+
+Keep the agent's normal `ResolveConfiguredToolsAsync()`. SDK v2.2.4 lacks
+`FabrCorePlugin` and automatic binding. On that version use the
+[agent-local wrapper](references/integration.md#older-sdks-and-direct-registry-calls).
+
+- Derive new plugins from `FabrCorePlugin` and call
+  `using var graph = await Connections.GetHttpClientAsync("mail", "graph", ct);`
+  in the tool. Read `mail:Mailbox` with `GetRequiredSetting("Mailbox")`.
+- Static methods declare `IAgentConnections connections` from `FabrCore.Connections`.
+  The SDK hides this parameter from the model.
+- Existing `IFabrCorePlugin` implementations can use the same parameter or
+  resolve the facade in `InitializeAsync`.
+
+Use `"mail"` for a named binding. Use `"$agent-identity"` for an administrator-linked
+managed identity. Both use the calling agent's full handle, principal and type.
+Keep the alias, resource and mailbox under trusted control. Do not construct a
+`ConnectionCaller`, parse bindings in a tool, or register a global facade.
 
 ## Implementation rules
 
@@ -45,7 +65,9 @@ by local protocol tests.
   full handles or an explicit application type policy. Agent aliases reference those bindings. Delegated credentials
   cannot cross principal ownership; application connections can explicitly grant
   agents owned by other principals. Obtain actor identity from host context. An
-  alias with no binding means the agent's own principal's connection of that name.
+  ordinary alias with no binding uses the host's optional `IConnectionBindingResolver`,
+  then the agent principal's same-name connection. `$agent-identity` bypasses both
+  argument bindings and the resolver.
 - `FabrCore:Connections:Templates:{name}` defines a delegated connection once per
   host. Each person gets their own on first use, with `AllowedAgents` as bare
   handles. A changed template ends their sign-in and a removed one deletes their

@@ -1,4 +1,15 @@
 #nullable enable
+FabrCore.Sdk.FabrCorePlugin
+FabrCore.Sdk.FabrCorePlugin.FabrCorePlugin() -> void
+FabrCore.Sdk.FabrCorePlugin.AgentHost.get -> FabrCore.Sdk.IFabrCoreAgentHost!
+FabrCore.Sdk.FabrCorePlugin.Config.get -> FabrCore.Core.AgentConfiguration!
+FabrCore.Sdk.FabrCorePlugin.Connections.get -> FabrCore.Connections.IAgentConnections!
+FabrCore.Sdk.FabrCorePlugin.GetRequiredSetting(string! key) -> string!
+FabrCore.Sdk.FabrCorePlugin.GetSetting(string! key) -> string?
+FabrCore.Sdk.FabrCorePlugin.GetSetting(string! key, string! defaultValue) -> string!
+FabrCore.Sdk.FabrCorePlugin.Logger.get -> Microsoft.Extensions.Logging.ILogger!
+FabrCore.Sdk.FabrCorePlugin.Services.get -> System.IServiceProvider!
+virtual FabrCore.Sdk.FabrCorePlugin.OnInitializeAsync() -> System.Threading.Tasks.Task!
 FabrCore.Sdk.IFabrCoreAgentHost.UntrackChatHistoryProvider(FabrCore.Sdk.FabrCoreChatHistoryProvider! provider) -> void
 FabrCore.Sdk.FabrCoreAgentProxy.GetDecisionClient(string! name) -> System.Threading.Tasks.Task<FabrCore.Sdk.IFabrCoreDecisionClient!>!
 FabrCore.Sdk.FabrCoreChatClientService.GetDecisionClient(string! name) -> System.Threading.Tasks.Task<FabrCore.Sdk.IFabrCoreDecisionClient!>!

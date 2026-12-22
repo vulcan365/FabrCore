@@ -1,6 +1,6 @@
 ---
 name: fabrcore-plugins-tools
-description: "Create and register FabrCore.Sdk 2.0 plugins and standalone tools, resolve settings and state, generate embeddings, and apply tool discovery metadata. Use for IFabrCorePlugin, ToolAlias, IEmbeddings and registry behavior; use specialized Memory/GraphRAG skills for SQL knowledge integrations."
+description: "Create FabrCore.Sdk plugins and standalone tools, use agent connections and Entra Agent ID, resolve settings and state, generate embeddings, and apply tool discovery metadata. Use for FabrCorePlugin, IFabrCorePlugin, ToolAlias, IAgentConnections, IEmbeddings and registry behavior."
 allowed-tools: "Bash(dotnet:*) Bash(mkdir:*) Bash(ls:*) Bash(pwsh:*) Bash(powershell:*) Bash(git:*) Bash(dir:*)"
 metadata:
   version: 2.0.0
@@ -8,11 +8,8 @@ metadata:
 
 # FabrCore Plugins and Standalone Tools
 
-For plugins calling authenticated external APIs, use the agent-bound connection
-facade described in [fabrcore-connections](../fabrcore-connections/SKILL.md).
-Have trusted agent code acquire an authenticated client and pass that capability
-to the plugin. Return business results to the model, never tokens. The profile's
-owner and agent grant must come from host/admin configuration, not tool arguments.
+For Graph or another authenticated API, start with
+[agent connections in tools](#agent-connections-in-tools).
 
 For model-written C# with per-plugin NuGet packages, use
 [fabrcore-scripting](../fabrcore-scripting/SKILL.md). It includes the reusable base
@@ -32,23 +29,75 @@ ordinary business tool available merely because an operator requested diagnosis.
 
 ## FabrCore 2.0 baseline
 
-Target FabrCore.Sdk 2.0.0. General tools and plugins work without SQL. Integrated Memory/GraphRAG plugins ship in Host and are unavailable in standalone mode; SQL mode does not attach them to every agent automatically. Existing FabrCore.Services.* namespaces remain despite package consolidation.
+General tools and plugins work without SQL on FabrCore.Sdk 2.0.0. The `FabrCorePlugin` base class and automatic connection binding require a newer build as described below. Integrated
+Memory/GraphRAG plugins ship in Host and require SQL and explicit selection.
 
 ## When to Use a Plugin vs. a Standalone Tool
 
 | Aspect | Plugin | Standalone Tool |
 |--------|--------|-----------------|
-| Implementation | Class with `IFabrCorePlugin` | Static method |
-| State | Yes — holds injected services, config, connections | No — pure function |
-| DI Support | `IServiceProvider` in `InitializeAsync` | None (static context) |
-| Lifecycle | `InitializeAsync` called once per agent | No lifecycle |
+| Implementation | Derive from `FabrCorePlugin` or implement `IFabrCorePlugin` | Static method |
+| State | Holds injected services and settings | Stateless |
+| Dependencies | Inherited properties or constructor injection | An `IAgentConnections` method parameter for authenticated calls |
+| Lifecycle | Optional `OnInitializeAsync()` once per instance | No lifecycle |
 | Discovery | `[PluginAlias("name")]` on class | `[ToolAlias("name")]` on static method |
 | Registry Metadata | `[Description]`, `[FabrCoreCapabilities]`, `[FabrCoreNote]` on class | `[Description]`, `[FabrCoreCapabilities]`, `[FabrCoreNote]` on method |
 | Use Cases | API integrations, DB access, HTTP clients, stateful workflows | String formatting, math, date/time, simple conversions |
 
+## Agent connections in tools
+
+**Check the host's SDK build.** SDK v2.2.4 lacks both `FabrCorePlugin` and
+automatic binding. Use `IFabrCorePlugin` on that release and the
+[agent-local fallback](../fabrcore-connections/references/integration.md#older-sdks-and-direct-registry-calls)
+for authenticated calls.
+
+**Plugin.** Derive from `FabrCorePlugin`. Inside the tool call
+`using var graph = await Connections.GetHttpClientAsync("mail", "graph", ct);`.
+The [Graph plugin](../fabrcore-connections/assets/GraphMailPlugin.cs) uses
+`GetRequiredSetting("Mailbox")` to pin the mailbox in trusted agent settings.
+Configure `"Plugins": ["mail"]`.
+
+**Static tool.** Add an `IAgentConnections connections` parameter. Only the
+business arguments appear in the model schema. Both styles use the agent's
+normal `ResolveConfiguredToolsAsync()`.
+
+```csharp
+using System.ComponentModel;
+using FabrCore.Connections;
+using FabrCore.Sdk;
+
+public static class GraphMailTools
+{
+    [ToolAlias("has-mail-since")]
+    [Description("Check the approved inbox for mail since a given time.")]
+    public static async Task<bool> HasMailSince(
+        [Description("Start time including UTC offset")] DateTimeOffset since,
+        IAgentConnections connections, CancellationToken ct)
+    {
+        const string mailbox = "user@test.com";
+        using var graph = await connections.GetHttpClientAsync("$agent-identity", "graph", ct);
+        var filter = Uri.EscapeDataString($"receivedDateTime ge {since.UtcDateTime:O}");
+        var path = $"users/{Uri.EscapeDataString(mailbox)}/mailFolders/inbox/messages" +
+                   $"?$filter={filter}&$select=id&$top=1";
+        using var json = System.Text.Json.JsonDocument.Parse(await graph.GetStringAsync(path, ct));
+        return json.RootElement.GetProperty("value").GetArrayLength() > 0;
+    }
+}
+```
+
+Configure `"Tools": ["has-mail-since"]` for the [static example](../fabrcore-connections/assets/GraphMailTools.cs).
+Use `"$agent-identity"` for an admin-linked managed Entra identity. Use a named
+alias such as `"mail"` for a profile bound through `Args["connections"]`.
+
+Acquire and dispose the client inside each call. Never store connections in
+static fields. Leave identity selection, authorization and token renewal to
+the agent facade. See [profile, binding JSON and session changes](../fabrcore-connections/references/integration.md#connections-in-plugins-and-standalone-tools).
+
 ## Building a Plugin
 
-Plugins are stateful tool collections that implement `IFabrCorePlugin`.
+Start with `FabrCorePlugin` from `FabrCore.Sdk`. Only public methods with
+`[Description]` become tools. Keep the owning agent's identity, settings
+and credentials out of the tool parameters.
 
 ### Naming Convention
 - **Class name:** PascalCase ending in `Plugin` (e.g., `GitHubPlugin`)
@@ -58,38 +107,27 @@ Plugins are stateful tool collections that implement `IFabrCorePlugin`.
 
 ```csharp
 using System.ComponentModel;
-using FabrCore.Core;
 using FabrCore.Sdk;
 
-[PluginAlias("my-plugin")]
-[Description("Data lookup and transformation plugin for my-service")]
-[FabrCoreCapabilities("Provides data lookup and transformation tools for the my-service API.")]
-[FabrCoreNote("Requires my-plugin:ApiKey in Args for authentication.")]
-public class MyPlugin : IFabrCorePlugin
+[PluginAlias("greeting")]
+public sealed class GreetingPlugin : FabrCorePlugin
 {
-    private IFabrCoreAgentHost _agentHost = default!;
-    private ILogger<MyPlugin> _logger = default!;
+    [Description("Greet a person by name.")]
+    public string Greet([Description("Person's name")] string name)
+        => $"{GetSetting("Prefix", "Hello")}, {name}!";
+}
+```
 
-    public Task InitializeAsync(AgentConfiguration config, IServiceProvider serviceProvider)
-    {
-        _agentHost = serviceProvider.GetRequiredService<IFabrCoreAgentHost>();
-        _logger = serviceProvider.GetRequiredService<ILogger<MyPlugin>>();
+No constructor or initialization override is required. For a plugin that needs
+startup validation, add this optional hook inside the class.
 
-        // Read plugin-specific configuration
-        var apiKey = config.GetPluginSetting("my-plugin", "ApiKey");
-        var timeout = config.GetPluginSetting("my-plugin", "Timeout", "30");
+```csharp
+private string _mailbox = null!;
 
-        return Task.CompletedTask;
-    }
-
-    [Description("Short, clear description of what this tool does")]
-    public async Task<string> MyTool(
-        [Description("Parameter description")] string input,
-        [Description("Optional limit")] int limit = 10)
-    {
-        _logger.LogInformation("MyTool called with input: {Input}", input);
-        return "result";
-    }
+protected override Task OnInitializeAsync()
+{
+    _mailbox = GetRequiredSetting("Mailbox");
+    return Task.CompletedTask;
 }
 ```
 
@@ -100,7 +138,7 @@ public class MyPlugin : IFabrCorePlugin
    Internal agents use an owned scope as well. Direct registry callers can use
    `ResolveToolScopeAsync()` (requires every alias to resolve) and must dispose it.
    Raw `ResolveToolsAsync()` does not retain an owned disposal scope.
-3. **Initialization** — `InitializeAsync(config, serviceProvider)` called with agent's config
+3. **Initialization** — The base class sets up the plugin and awaits `OnInitializeAsync()` before exposing any tools. Initialization failure disposes the failed instance.
 4. **Tool Extraction** — Public methods, including inherited methods, with `[Description]` become `AITool` instances; method names and descriptions are included in the registry
 5. **Disposal** — If plugin implements `IDisposable` or `IAsyncDisposable`, disposed on agent deactivation
 
@@ -120,9 +158,9 @@ Decorate plugins and standalone tools with `[FabrCoreCapabilities]` and `[FabrCo
 [PluginAlias("weather")]
 [Description("Real-time weather data plugin")]
 [FabrCoreCapabilities("Current conditions, forecasts, and severe weather alerts for any location.")]
-[FabrCoreNote("Requires weather:ApiKey in Args.")]
+[FabrCoreNote("Requires the weather connection on the host.")]
 [FabrCoreNote("Rate limited to 60 requests per minute per agent.")]
-public class WeatherPlugin : IFabrCorePlugin { /* ... */ }
+public class WeatherPlugin : FabrCorePlugin { /* ... */ }
 ```
 
 **On a standalone tool method:**
@@ -138,57 +176,50 @@ These attributes are optional but strongly recommended for discoverable plugins 
 
 ### Plugin Settings Convention
 
-Pass settings via `AgentConfiguration.Args` using `"PluginAlias:Key"` format:
+Set non-secret values in `AgentConfiguration.Args` under `alias:Key`.
 
 ```json
 {
-  "Handle": "my-agent",
-  "Plugins": ["my-plugin"],
-  "Args": {
-    "my-plugin:ApiKey": "abc123",
-    "my-plugin:Timeout": "60",
-    "my-plugin:MaxResults": "50"
-  }
+  "Plugins": ["greeting"],
+  "Args": { "greeting:Prefix": "Welcome" }
 }
 ```
 
-Read in the plugin:
-```csharp
-var apiKey = config.GetPluginSetting("my-plugin", "ApiKey");
-var allSettings = config.GetPluginSettings("my-plugin");
-// allSettings = { "ApiKey": "abc123", "Timeout": "60", "MaxResults": "50" }
-```
+| Inside the plugin | Result |
+| --- | --- |
+| `GetSetting("Prefix")` | Configured string or null |
+| `GetSetting("Prefix", "Hello")` | Default if absent |
+| `GetRequiredSetting("Prefix")` | Throws with the full key if absent or blank |
 
-### Plugin DI Access
+Use the alias as written in `Plugins` for the settings prefix. If a class has
+several aliases, each instance reads the settings for the alias that resolved it.
 
-The `IServiceProvider` in `InitializeAsync` includes:
-- `IFabrCoreAgentHost` — For inter-agent communication, handle access, and status messages
-- `IFabrCoreStorageProvider` — For Host-backed typed entity storage when registered by FabrCore.Host
-- `IVerifiableExecutionContext` — Optional; use `FabrCore.Sdk.VerifiableExecution` helpers to record DB/API/storage/library side effects under the current operation when verifiable execution is enabled
-- `IEmbeddings` — For generating vector embeddings (see below)
-- All services registered in the server's DI container
-- `ILogger<T>` — For structured logging
+### Agent services
 
-### Plugin Handle Access
+From `OnInitializeAsync()` onward, `FabrCorePlugin` provides these protected members.
 
-Plugins can access the hosting agent's handle components via `IFabrCoreAgentHost`:
+| Member | Use |
+| --- | --- |
+| `Connections` | Agent-bound authenticated clients. Acquire one per tool call. |
+| `AgentHost` | Messaging, status and handles. `GetHandle()` returns the full handle, `GetUserHandle()` the principal and `GetAgentHandle()` the suffix. |
+| `Config` | Owning agent's `AgentConfiguration` |
+| `Logger` | Logger for the concrete plugin type |
+| `Services` | Host dependencies such as `Services.GetRequiredService<IEmbeddings>()`. Import `Microsoft.Extensions.DependencyInjection`. |
 
-Compatibility naming: `GetUserHandle()` and `HasUserHandle()` are legacy method names. They return/check the principal handle prefix used for routing, storage partitioning, and ACL checks.
+The proxy supplies `AgentHost` and `Connections` on demand. A disabled broker
+raises `feature-disabled` on connection use. Direct registry callers do not get
+a proxy-bound facade automatically. The provider forwards other lookups to
+the host without creating a new DI scope.
 
-```csharp
-public Task InitializeAsync(AgentConfiguration config, IServiceProvider serviceProvider)
-{
-    _agentHost = serviceProvider.GetRequiredService<IFabrCoreAgentHost>();
+### Existing IFabrCorePlugin implementations
 
-    var fullHandle = _agentHost.GetHandle();        // "principal123:assistant"
-    var principalHandle = _agentHost.GetUserHandle();   // "principal123"
-    var agent      = _agentHost.GetAgentHandle();   // "assistant"
-    var (p, a)     = _agentHost.GetParsedHandle();  // ("principal123", "assistant")
-    var hasPrincipalHandle = _agentHost.HasUserHandle();      // true
-
-    return Task.CompletedTask;
-}
-```
+Existing plugins and plugins with another base class can keep
+`IFabrCorePlugin.InitializeAsync(AgentConfiguration config, IServiceProvider serviceProvider)`.
+For proxy-resolved plugins on the updated SDK, use
+`serviceProvider.GetRequiredService<IAgentConnections>()` and
+`config.GetPluginSetting("mail", "Mailbox")`. An `IAgentConnections` method
+parameter works here too. To adopt the base class, move any custom setup to
+`protected override Task OnInitializeAsync()` and remove the old initializer.
 
 ### Attested External Effects
 
@@ -197,12 +228,13 @@ Plugins and tools often call external APIs or update databases. SPIFFE/signing d
 ```csharp
 using FabrCore.Core.VerifiableExecution;
 using FabrCore.Sdk.VerifiableExecution;
+using Microsoft.Extensions.DependencyInjection;
 
 private IVerifiableExecutionContext? _evidence;
 
-public Task InitializeAsync(AgentConfiguration config, IServiceProvider serviceProvider)
+protected override Task OnInitializeAsync()
 {
-    _evidence = serviceProvider.GetService<IVerifiableExecutionContext>();
+    _evidence = Services.GetService<IVerifiableExecutionContext>();
     return Task.CompletedTask;
 }
 
@@ -230,23 +262,15 @@ The helper records success/failure metadata, duration, safe hashes, and rethrows
 
 ```csharp
 [PluginAlias("coordinator")]
-public class CoordinatorPlugin : IFabrCorePlugin
+public class CoordinatorPlugin : FabrCorePlugin
 {
-    private IFabrCoreAgentHost _agentHost = default!;
-
-    public Task InitializeAsync(AgentConfiguration config, IServiceProvider serviceProvider)
-    {
-        _agentHost = serviceProvider.GetRequiredService<IFabrCoreAgentHost>();
-        return Task.CompletedTask;
-    }
-
     [Description("Delegates a question to a specialist agent and returns their response.")]
     public async Task<string> AskSpecialist(
         [Description("The handle of the specialist agent")] string agentHandle,
         [Description("The question to ask")] string question)
     {
-        var request = new AgentMessage { Message = question };
-        var response = await _agentHost.SendAndReceiveMessage(request);
+        var request = new AgentMessage { ToHandle = agentHandle, Message = question };
+        var response = await AgentHost.SendAndReceiveMessage(request);
         return response.Message ?? "(no response)";
     }
 }
@@ -258,20 +282,12 @@ Plugins can set the agent's heartbeat status message via `IFabrCoreAgentHost.Set
 
 ```csharp
 [PluginAlias("data-sync")]
-public class DataSyncPlugin : IFabrCorePlugin
+public class DataSyncPlugin : FabrCorePlugin
 {
-    private IFabrCoreAgentHost _agentHost = default!;
-
-    public Task InitializeAsync(AgentConfiguration config, IServiceProvider serviceProvider)
-    {
-        _agentHost = serviceProvider.GetRequiredService<IFabrCoreAgentHost>();
-        return Task.CompletedTask;
-    }
-
     [Description("Sync data from the external API")]
     public async Task<string> SyncData([Description("The dataset to sync")] string dataset)
     {
-        _agentHost.SetStatusMessage("Syncing data..");
+        AgentHost.SetStatusMessage("Syncing data..");
         try
         {
             // ... long-running operation
@@ -279,7 +295,7 @@ public class DataSyncPlugin : IFabrCorePlugin
         }
         finally
         {
-            _agentHost.SetStatusMessage(null); // revert to default "Thinking.."
+            AgentHost.SetStatusMessage(null); // revert to default "Thinking.."
         }
     }
 }
@@ -293,26 +309,26 @@ For explicit progress messages rather than heartbeat text, send an `AgentMessage
 
 ```csharp
 [PluginAlias("data-access")]
-public class DataAccessPlugin : IFabrCorePlugin, IAsyncDisposable
+public sealed class DataAccessPlugin : FabrCorePlugin, IDisposable
 {
-    private HttpClient? _httpClient;
+    // An example of a plugin-owned resource for an unauthenticated endpoint.
+    private readonly HttpClient _http = new();
 
-    public async Task InitializeAsync(AgentConfiguration config, IServiceProvider serviceProvider)
+    protected override Task OnInitializeAsync()
     {
-        var baseUrl = config.GetPluginSetting("data-access", "BaseUrl")
-            ?? throw new InvalidOperationException("data-access:BaseUrl is required");
-        _httpClient = new HttpClient { BaseAddress = new Uri(baseUrl) };
+        _http.BaseAddress = new Uri(GetRequiredSetting("BaseUrl"));
+        return Task.CompletedTask;
     }
 
-    [Description("Fetches data from the configured API endpoint.")]
-    public async Task<string> FetchData([Description("API path to query")] string path)
-    {
-        return await _httpClient!.GetStringAsync(path);
-    }
+    [Description("Fetch the service status.")]
+    public Task<string> FetchStatus(CancellationToken ct) => _http.GetStringAsync("status", ct);
 
-    public async ValueTask DisposeAsync() => _httpClient?.Dispose();
+    public void Dispose() => _http.Dispose();
 }
 ```
+
+Dispose only resources the plugin owns. For authenticated calls use
+`Connections.GetHttpClientAsync` inside the method instead.
 
 ## Building a Standalone Tool
 
@@ -348,8 +364,8 @@ public static class UtilityTools
 - Must be `static` methods in a `static` class
 - Decorated with `[ToolAlias("name")]` and `[Description("...")]`
 - Auto-discovered from assemblies at startup
-- Cannot access `IFabrCoreAgentHost` or DI services (use plugins for that)
-- Best for pure functions with no side effects
+- Request `IAgentConnections` through a [method parameter](#agent-connections-in-tools).
+  Use a plugin for `IFabrCoreAgentHost`, configuration or other injected services.
 
 ### Configuring Tools on Agents
 
@@ -442,20 +458,12 @@ public interface IEmbeddings
 **Example: Plugin that uses embeddings for semantic similarity:**
 ```csharp
 [PluginAlias("semantic")]
-public class SemanticPlugin : IFabrCorePlugin
+public sealed class SemanticPlugin(IEmbeddings embeddings) : FabrCorePlugin
 {
-    private IEmbeddings _embeddings = default!;
-
-    public Task InitializeAsync(AgentConfiguration config, IServiceProvider serviceProvider)
-    {
-        _embeddings = serviceProvider.GetRequiredService<IEmbeddings>();
-        return Task.CompletedTask;
-    }
-
     [Description("Generate a vector embedding for the given text")]
     public async Task<string> Embed([Description("Text to embed")] string text)
     {
-        var result = await _embeddings.GetEmbeddings(text);
+        var result = await embeddings.GetEmbeddings(text);
         return $"Generated {result.Vector.Length}-dimensional embedding";
     }
 }
@@ -469,24 +477,14 @@ Plugins can use typed entity storage for small JSON-serializable app data that s
 
 ```csharp
 [PluginAlias("workflow")]
-public class WorkflowPlugin : IFabrCorePlugin
+public sealed class WorkflowPlugin(IFabrCoreStorageProvider storage) : FabrCorePlugin
 {
-    private IFabrCoreStorageProvider _storage = default!;
-    private IFabrCoreAgentHost _agentHost = default!;
-
-    public Task InitializeAsync(AgentConfiguration config, IServiceProvider serviceProvider)
-    {
-        _storage = serviceProvider.GetRequiredService<IFabrCoreStorageProvider>();
-        _agentHost = serviceProvider.GetRequiredService<IFabrCoreAgentHost>();
-        return Task.CompletedTask;
-    }
-
     [Description("Saves the current workflow checkpoint.")]
     public async Task<string> SaveCheckpoint(string workflowId, string status)
     {
-        await _storage.UpsertAsync("workflow-checkpoints", workflowId, new
+        await storage.UpsertAsync("workflow-checkpoints", workflowId, new
         {
-            Agent = _agentHost.GetHandle(),
+            Agent = AgentHost.GetHandle(),
             Status = status,
             UpdatedUtc = DateTime.UtcNow
         });

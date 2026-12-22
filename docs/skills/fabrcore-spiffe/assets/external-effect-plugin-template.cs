@@ -1,4 +1,3 @@
-using FabrCore.Core;
 using FabrCore.Core.VerifiableExecution;
 using FabrCore.Sdk;
 using FabrCore.Sdk.VerifiableExecution;
@@ -7,13 +6,13 @@ using System.ComponentModel;
 using System.Text.Json;
 
 [PluginAlias("orders")]
-public sealed class OrdersPlugin : IFabrCorePlugin
+public sealed class OrdersPlugin : FabrCorePlugin
 {
     private IVerifiableExecutionContext? _evidence;
 
-    public Task InitializeAsync(AgentConfiguration config, IServiceProvider serviceProvider)
+    protected override Task OnInitializeAsync()
     {
-        _evidence = serviceProvider.GetService<IVerifiableExecutionContext>();
+        _evidence = Services.GetService<IVerifiableExecutionContext>();
         return Task.CompletedTask;
     }
 
@@ -23,7 +22,7 @@ public sealed class OrdersPlugin : IFabrCorePlugin
         [Description("New status")] string status)
     {
         var commandText = "UPDATE Orders SET Status = @status WHERE OrderId = @orderId";
-        var parameters = JsonSerializer.Serialize(new { orderId = Hash(orderId), status });
+        var parameters = JsonSerializer.Serialize(new { orderId = VerifiableExecutionHash.HashText(orderId), status });
 
         var result = await _evidence.RecordDbEffectAsync(
             operation: "UpdateOrderStatus",

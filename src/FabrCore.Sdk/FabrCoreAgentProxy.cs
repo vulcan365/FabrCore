@@ -544,7 +544,8 @@ namespace FabrCore.Sdk
         protected async Task<List<AITool>> ResolveConfiguredToolsAsync()
         {
             var registry = serviceProvider.GetRequiredService<FabrCoreToolRegistry>();
-            var scope = await registry.ResolveConfiguredToolScopeAsync(serviceProvider, config.Plugins, config.Tools, config, fabrcoreAgentHost);
+            var scope = await registry.ResolveToolScopeCoreAsync(
+                serviceProvider, config.Plugins, config.Tools, config, fabrcoreAgentHost, Connections, requireAll: false);
             _configuredToolScopes.Add(scope);
             var tools = scope.Tools.ToList();
 

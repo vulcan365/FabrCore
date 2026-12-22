@@ -1,10 +1,8 @@
 using System.Text.Json;
-using FabrCore.Core;
 using FabrCore.Core.VerifiableExecution;
 using FabrCore.Sdk;
 using FabrCore.Sdk.VerifiableExecution;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 namespace FabrCore.SampleApp.Contoso;
 
@@ -13,7 +11,7 @@ namespace FabrCore.SampleApp.Contoso;
 /// verifiable-execution recording so every fake in-memory read and write shows
 /// up as an attested external effect when signing is enabled.
 /// </summary>
-public abstract class ContosoPluginBase : IFabrCorePlugin
+public abstract class ContosoPluginBase : FabrCorePlugin
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -21,7 +19,6 @@ public abstract class ContosoPluginBase : IFabrCorePlugin
     };
 
     private IVerifiableExecutionContext? evidence;
-    private ILogger logger = default!;
 
     protected ContosoBikeShopStore Store { get; private set; } = default!;
 
@@ -29,17 +26,15 @@ public abstract class ContosoPluginBase : IFabrCorePlugin
 
     protected abstract string TableName { get; }
 
-    public virtual Task InitializeAsync(AgentConfiguration config, IServiceProvider serviceProvider)
+    protected override Task OnInitializeAsync()
     {
-        Store = serviceProvider.GetRequiredService<ContosoBikeShopStore>();
-        evidence = serviceProvider.GetService<IVerifiableExecutionContext>();
-        logger = serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(GetType());
+        Store = Services.GetRequiredService<ContosoBikeShopStore>();
+        evidence = Services.GetService<IVerifiableExecutionContext>();
 
-        var agentHost = serviceProvider.GetRequiredService<IFabrCoreAgentHost>();
-        AgentHandle = agentHost.GetHandle();
+        AgentHandle = AgentHost.GetHandle();
         if (string.IsNullOrWhiteSpace(AgentHandle))
         {
-            AgentHandle = config.Handle ?? "contoso-worker";
+            AgentHandle = Config.Handle ?? "contoso-worker";
         }
 
         return Task.CompletedTask;
@@ -71,7 +66,7 @@ public abstract class ContosoPluginBase : IFabrCorePlugin
                 ["operation"] = operation,
                 ["parameter_hash"] = VerifiableExecutionHash.HashText(parameterText)
             },
-            logger: logger,
+            logger: Logger,
             cancellationToken: CancellationToken.None);
 
         return result.Value!;

@@ -1,3 +1,4 @@
+using FabrCore.Connections;
 using FabrCore.Core;
 using FabrCore.Core.VerifiableExecution;
 using FabrCore.Sdk.VerifiableExecution;
@@ -101,19 +102,13 @@ namespace FabrCore.Sdk
             IFabrCoreAgentHost? agentHost = null,
             CancellationToken cancellationToken = default)
             => await ResolveToolScopeCoreAsync(serviceProvider, pluginAliases, toolAliases, config,
-                agentHost, requireAll: true, cancellationToken);
+                agentHost, connections: null, requireAll: true, cancellationToken);
 
-        // Normal agents retain optional-alias behavior, but now own disposable plugins.
-        internal Task<FabrCoreResolvedToolScope> ResolveConfiguredToolScopeAsync(
-            IServiceProvider serviceProvider, IEnumerable<string>? pluginAliases,
-            IEnumerable<string>? toolAliases, AgentConfiguration config, IFabrCoreAgentHost agentHost)
-            => ResolveToolScopeCoreAsync(serviceProvider, pluginAliases, toolAliases, config,
-                agentHost, requireAll: false, CancellationToken.None);
-
-        private async Task<FabrCoreResolvedToolScope> ResolveToolScopeCoreAsync(
+        // Only the owning proxy can supply its bound facade. Direct registry callers have no proxy.
+        internal async Task<FabrCoreResolvedToolScope> ResolveToolScopeCoreAsync(
             IServiceProvider serviceProvider, IEnumerable<string>? pluginAliases,
             IEnumerable<string>? toolAliases, AgentConfiguration config, IFabrCoreAgentHost? agentHost,
-            bool requireAll, CancellationToken cancellationToken)
+            IAgentConnections? connections, bool requireAll, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(serviceProvider);
             ArgumentNullException.ThrowIfNull(config);
@@ -125,7 +120,7 @@ namespace FabrCore.Sdk
                 foreach (var alias in pluginAliases ?? [])
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var (resolved, _, instance) = await ResolvePluginAsync(serviceProvider, alias, config, agentHost);
+                    var (resolved, _, instance) = await ResolvePluginAsync(serviceProvider, alias, config, agentHost, connections);
                     if (instance is IDisposable or IAsyncDisposable) resources.Add(instance);
                     if (requireAll && resolved.Count == 0)
                         throw new InvalidOperationException($"Required plugin alias '{alias}' did not resolve to any tools.");
@@ -136,7 +131,7 @@ namespace FabrCore.Sdk
                 foreach (var alias in toolAliases ?? [])
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var resolved = ResolveStandaloneTool(alias, serviceProvider);
+                    var resolved = ResolveStandaloneTool(alias, serviceProvider, connections);
                     if (resolved != null) tools.Add(resolved);
                     else if (requireAll)
                         throw new InvalidOperationException($"Required tool alias '{alias}' could not be resolved.");
@@ -155,7 +150,8 @@ namespace FabrCore.Sdk
             IServiceProvider serviceProvider,
             string alias,
             AgentConfiguration config,
-            IFabrCoreAgentHost? agentHost)
+            IFabrCoreAgentHost? agentHost,
+            IAgentConnections? connections = null)
         {
             if (!_pluginTypes.Value.TryGetValue(alias, out var pluginType))
             {
@@ -164,9 +160,9 @@ namespace FabrCore.Sdk
             }
             Features?.RequireAvailable(pluginType);
 
-            // Create plugin-scoped provider that includes IFabrCoreAgentHost
+            // Agent-bound services live only on this plugin's provider.
             var pluginServiceProvider = agentHost != null
-                ? new PluginServiceProvider(serviceProvider, agentHost)
+                ? new PluginServiceProvider(serviceProvider, agentHost, connections)
                 : serviceProvider;
 
             object instance;
@@ -184,6 +180,8 @@ namespace FabrCore.Sdk
             {
                 try
                 {
+                    if (instance is FabrCorePlugin plugin)
+                        plugin.ResolvedAlias = alias;
                     await fabrcorePlugin.InitializeAsync(config, pluginServiceProvider);
                     _logger.LogInformation("Initialized plugin '{Alias}'", alias);
                 }
@@ -203,20 +201,10 @@ namespace FabrCore.Sdk
             {
                 try
                 {
-                    var tool = AIFunctionFactory.Create(method, instance);
+                    var tool = CreateFunction(method, instance, connections);
                     var verifiableExecution = pluginServiceProvider.GetService<IVerifiableExecutionContext>();
-                    if (tool is AIFunction function)
-                    {
-                        tool = new VerifiableExecutionAIFunction(
-                            function,
-                            verifiableExecution,
-                            ExecutionRecordKind.PluginCall,
-                            alias,
-                            method.Name,
-                            _logger);
-                    }
-
-                    tools.Add(tool);
+                    tools.Add(new VerifiableExecutionAIFunction(
+                        tool, verifiableExecution, ExecutionRecordKind.PluginCall, alias, method.Name, _logger));
                     toolNames.Add(method.Name);
                 }
                 catch (Exception ex)
@@ -229,7 +217,24 @@ namespace FabrCore.Sdk
             return (tools, toolNames, instance);
         }
 
-        private AITool? ResolveStandaloneTool(string alias, IServiceProvider serviceProvider)
+        // Bind from this resolution only. Never read a connection facade from model arguments.
+        private static AIFunction CreateFunction(MethodInfo method, object? target, IAgentConnections? connections)
+        {
+            if (!method.GetParameters().Any(p => p.ParameterType == typeof(IAgentConnections)))
+                return AIFunctionFactory.Create(method, target);
+
+            if (connections is null)
+                throw new InvalidOperationException($"Resolve '{method.Name}' through an agent proxy to use IAgentConnections.");
+
+            return AIFunctionFactory.Create(method, target, new AIFunctionFactoryOptions
+            {
+                ConfigureParameterBinding = parameter => parameter.ParameterType == typeof(IAgentConnections)
+                    ? new() { ExcludeFromSchema = true, BindParameter = (_, _) => connections }
+                    : default
+            });
+        }
+
+        private AITool? ResolveStandaloneTool(string alias, IServiceProvider serviceProvider, IAgentConnections? connections = null)
         {
             if (!_toolMethods.Value.TryGetValue(alias, out var method))
             {
@@ -240,17 +245,10 @@ namespace FabrCore.Sdk
 
             try
             {
-                var tool = AIFunctionFactory.Create(method, target: null);
+                var tool = CreateFunction(method, null, connections);
                 var verifiableExecution = serviceProvider.GetService<IVerifiableExecutionContext>();
-                return tool is AIFunction function
-                    ? new VerifiableExecutionAIFunction(
-                        function,
-                        verifiableExecution,
-                        ExecutionRecordKind.ToolCall,
-                        alias,
-                        method.Name,
-                        _logger)
-                    : tool;
+                return new VerifiableExecutionAIFunction(
+                    tool, verifiableExecution, ExecutionRecordKind.ToolCall, alias, method.Name, _logger);
             }
             catch (Exception ex)
             {
@@ -342,22 +340,16 @@ namespace FabrCore.Sdk
         private IEnumerable<Assembly> GetAssemblies() =>
             _assemblies ?? AppDomain.CurrentDomain.GetAssemblies();
 
-        private sealed class PluginServiceProvider : IServiceProvider
+        private sealed class PluginServiceProvider(
+            IServiceProvider inner, IFabrCoreAgentHost agentHost, IAgentConnections? connections) : IServiceProvider
         {
-            private readonly IServiceProvider _inner;
-            private readonly IFabrCoreAgentHost _agentHost;
-
-            public PluginServiceProvider(IServiceProvider inner, IFabrCoreAgentHost agentHost)
-            {
-                _inner = inner;
-                _agentHost = agentHost;
-            }
-
             public object? GetService(Type serviceType)
             {
                 if (serviceType == typeof(IFabrCoreAgentHost))
-                    return _agentHost;
-                return _inner.GetService(serviceType);
+                    return agentHost;
+                if (serviceType == typeof(IAgentConnections) && connections is not null)
+                    return connections;
+                return inner.GetService(serviceType);
             }
         }
     }
