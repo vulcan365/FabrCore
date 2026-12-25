@@ -6,7 +6,24 @@ namespace FabrCore.Core
         public required string Provider { get; set; }
         public required string Uri { get; set; }
         public required string Model { get; set; }
-        public required string ApiKeyAlias { get; set; }
+
+        /// <summary>
+        /// The entry in <see cref="FabrCoreConfiguration.ApiKeys"/> to send. Required when
+        /// <see cref="Authentication"/> is ApiKey, and not allowed when it is ManagedIdentity.
+        /// </summary>
+        public string? ApiKeyAlias { get; set; }
+
+        /// <summary>
+        /// How to sign in to the provider. Default is ApiKey. ManagedIdentity works with the Azure and
+        /// FoundryDecision providers.
+        /// </summary>
+        public ModelAuthentication Authentication { get; set; } = ModelAuthentication.ApiKey;
+
+        /// <summary>
+        /// Client ID of the user-assigned identity to use with ManagedIdentity. Empty uses the
+        /// AZURE_CLIENT_ID environment variable, then the host's system-assigned identity.
+        /// </summary>
+        public string? ManagedIdentityClientId { get; set; }
 
         /// <summary>
         /// Network timeout in seconds. Default is 60 seconds.

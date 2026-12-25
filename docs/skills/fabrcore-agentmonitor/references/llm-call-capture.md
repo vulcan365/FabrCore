@@ -24,6 +24,12 @@ Messages record agent-level traffic. LLM calls record the layer *below* that —
 
 Each buffer is independently bounded — `LlmCaptureOptions.MaxBufferedCalls` defaults to 2000, separate from the 5000 default for messages and events. A burst of LLM calls cannot evict messages, and vice versa.
 
+Foundry Decision calls made through `FabrCoreAgentProxy.GetDecisionClient` (after v2.2.5) are recorded on this track too, and
+count toward the agent's token totals and budgets. The captured prompt holds the state and questions, never image data.
+
+This track is separate from provider logging: `FabrCore:LogModelMessageContent` (default `false`) controls whether the Azure
+chat client writes prompts and replies to `ILogger` at Debug level, and `LlmCaptureOptions` does not affect it.
+
 ## Capture Hook — `TokenTrackingChatClient`
 
 Every chat client handed to an agent is wrapped by `TokenTrackingChatClient` (a `Microsoft.Extensions.AI.DelegatingChatClient`) inside `FabrCoreAgentProxy.GetChatClient`:

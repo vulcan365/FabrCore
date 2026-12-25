@@ -401,8 +401,18 @@ namespace FabrCore.Sdk
             }
         }
 
-        /// <summary>Resolve a configured Foundry Decision deployment by its FabrCore alias.</summary>
-        protected Task<IFabrCoreDecisionClient> GetDecisionClient(string name) => chatClientService.GetDecisionClient(name);
+        /// <summary>
+        /// Resolve a configured Foundry Decision deployment by its FabrCore alias. Its calls count toward the
+        /// agent's token usage and budgets.
+        /// </summary>
+        protected async Task<IFabrCoreDecisionClient> GetDecisionClient(string name)
+        {
+            var client = await chatClientService.GetDecisionClient(name);
+            var monitor = serviceProvider.GetService<FabrCore.Core.Monitoring.IAgentMessageMonitor>();
+            var verifiableExecution = serviceProvider.GetService<FabrCore.Core.VerifiableExecution.IVerifiableExecutionContext>();
+            return new TrackedDecisionClient(client, call =>
+                new TokenTrackingChatClient(call, fabrcoreAgentHost.GetHandle(), monitor, verifiableExecution, logger));
+        }
 
         protected async Task<Microsoft.Extensions.AI.IChatClient> GetChatClient(string name, int networkTimeoutSeconds = 100)
         {

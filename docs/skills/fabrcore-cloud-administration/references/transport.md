@@ -139,6 +139,9 @@ Response envelope:
 
 - `configuration` is exactly the `FabrCore.Core.FabrCoreConfiguration` shape (all
   `ModelConfiguration` tuning fields are supported; the example above is abbreviated).
+  A model with `"authentication": "ManagedIdentity"` (hosts after v2.2.5) uses the host's own Azure identity and must omit
+  `apiKeyAlias`; `managedIdentityClientId` optionally selects a user-assigned identity. Older hosts reject a model that
+  has no `apiKeyAlias`, so upgrade every host in the cluster before publishing one.
 - `settings` is an optional map of flat IConfiguration keys (for example
   `"FabrCore:Host:WebSocketPath": "/ws"`) that the host layers into its own configuration. It is
   optional in both directions: a server may omit it, and a host may decline to consume it

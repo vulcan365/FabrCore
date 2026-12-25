@@ -29,5 +29,11 @@ namespace FabrCore.Core
         /// usage per agent. Default off.
         /// </summary>
         public const string EmitAttributionHeaders = "FabrCore:EmitAttributionHeaders";
+
+        /// <summary>
+        /// Opt-in flag ("true"/"false") that lets the Azure chat client write prompts and replies to
+        /// the log at Debug level. Default off.
+        /// </summary>
+        public const string LogModelMessageContent = "FabrCore:LogModelMessageContent";
     }
 }

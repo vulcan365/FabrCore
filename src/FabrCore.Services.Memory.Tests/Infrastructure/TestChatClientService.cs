@@ -28,7 +28,7 @@ internal sealed class TestChatClientService : IFabrCoreChatClientService
             return Task.FromResult(_mockClient);
 
         var model = GetModel(name);
-        var key = GetApiKey(model.ApiKeyAlias);
+        var key = GetApiKey(model.ApiKeyAlias!);
         var timeout = TimeSpan.FromSeconds(model.TimeoutSeconds > 0 ? model.TimeoutSeconds : networkTimeoutSeconds);
 
         IChatClient client = model.Provider.ToLowerInvariant() switch
@@ -60,7 +60,7 @@ internal sealed class TestChatClientService : IFabrCoreChatClientService
     public Task<IEmbeddingGenerator<string, Embedding<float>>> GetEmbeddingsClient(string name)
     {
         var model = GetModel(name);
-        var key = GetApiKey(model.ApiKeyAlias);
+        var key = GetApiKey(model.ApiKeyAlias!);
 
         IEmbeddingGenerator<string, Embedding<float>> generator = model.Provider.ToLowerInvariant() switch
         {

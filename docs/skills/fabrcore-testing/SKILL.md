@@ -560,6 +560,10 @@ Supported providers: `Azure`, `OpenAI`, `OpenRouter`, `Grok`, `Gemini`.
 }
 ```
 
+The bundled test service signs in with API keys only, so a model with `Authentication: "ManagedIdentity"` fails with a
+message that names it. Test those models through a real `FabrCoreChatClientService`: set `ASPNETCORE_ENVIRONMENT` to
+`Development` and sign in with `az login`.
+
 **Important:** If the file contains `REPLACE_WITH` or `YOUR_API_KEY`, live tests skip with `Assert.Inconclusive()`.
 
 ## Testing Data.Intelligence Specifications

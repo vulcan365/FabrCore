@@ -121,7 +121,8 @@ FabrCore layers on top of Orleans (distributed actor model) and Microsoft.Extens
 
 - .NET 10 SDK
 - Visual Studio 2022+ (17.x) or VS Code with C# Dev Kit
-- An LLM API key (Azure OpenAI, OpenAI, OpenRouter, Grok, or Gemini)
+- An LLM API key (Azure OpenAI, OpenAI, OpenRouter, Grok, or Gemini), or an Azure identity with access to an
+  [Azure model without keys](../fabrcore-server/SKILL.md#azure-without-api-keys)
 
 ## NuGet Packages
 
@@ -210,6 +211,7 @@ Use the asset templates in `assets/` to quickly scaffold new components:
 - `assets/server-program.cs` — Server Program.cs
 - `assets/fabrcore-json-openai.json` — OpenAI provider config
 - `assets/fabrcore-json-azure.json` — Azure OpenAI provider config
+- `assets/fabrcore-json-azure-managed-identity.json` — Azure models without API keys
 - `assets/appsettings-server.json` — Server appsettings
 - `assets/server-csproj.xml` — Server .csproj
 - `assets/agents-csproj.xml` — Agents library .csproj

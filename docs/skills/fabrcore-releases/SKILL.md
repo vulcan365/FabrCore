@@ -25,6 +25,11 @@ actual source version and requested target; do not infer the installed version f
 | 1.8.x | 2.0.0 | [2.0](references/2.0.md) |
 | 1.6.x or 1.7.x | 2.0.0 | All intervening sections above, then the 2.0 guide |
 
+Moving from 2.2.5 or earlier to a later 2.x release: `ModelConfiguration.ApiKeyAlias` and `ModelConfigResponse.ApiKeyAlias`
+are nullable, so custom code that reads them may get a nullable warning. The Azure chat client stops logging prompts and
+replies unless `FabrCore:LogModelMessageContent` is `true`. Key-based models need no configuration change; moving them to
+[managed identity](../fabrcore-server/SKILL.md#azure-without-api-keys) is optional.
+
 Apply intervening changes cumulatively; installing/deploying each intermediate version is not
 required. Do not reintroduce retired 1.x packages while upgrading directly to 2.0.
 Keep directly referenced FabrCore packages on the chosen release, remove retired references,

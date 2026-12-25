@@ -487,3 +487,13 @@ static FabrCore.Core.EventStreamSubscription.TargetsAgentEventStream(FabrCore.Co
 FabrCore.Core.TrackedAgentInfo.RegistrationId.get -> System.Guid
 FabrCore.Core.TrackedAgentInfo.RegistrationId.set -> void
 FabrCore.Core.Auditing.AuditCategory.AgentIdentityAccess = 7 -> FabrCore.Core.Auditing.AuditCategory
+*REMOVED*FabrCore.Core.ModelConfiguration.ApiKeyAlias.get -> string!
+FabrCore.Core.ModelConfiguration.ApiKeyAlias.get -> string?
+FabrCore.Core.ModelConfiguration.Authentication.get -> FabrCore.Core.ModelAuthentication
+FabrCore.Core.ModelConfiguration.Authentication.set -> void
+FabrCore.Core.ModelConfiguration.ManagedIdentityClientId.get -> string?
+FabrCore.Core.ModelConfiguration.ManagedIdentityClientId.set -> void
+FabrCore.Core.ModelAuthentication
+FabrCore.Core.ModelAuthentication.ApiKey = 0 -> FabrCore.Core.ModelAuthentication
+FabrCore.Core.ModelAuthentication.ManagedIdentity = 1 -> FabrCore.Core.ModelAuthentication
+const FabrCore.Core.FabrCoreConfigurationKeys.LogModelMessageContent = "FabrCore:LogModelMessageContent" -> string!

@@ -1,4 +1,5 @@
 using Azure.AI.OpenAI;
+using Azure.Core;
 using FabrCore.Core;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
@@ -60,6 +61,8 @@ namespace FabrCore.Sdk
         });
         private readonly IFabrCoreModelConfigurationResolver _modelConfigurationResolver;
         private readonly bool _emitAttributionHeaders;
+        private readonly bool _logMessageContent;
+        private readonly ModelCredentialProvider _credentials;
 
         public FabrCoreChatClientService(IConfiguration configuration, ILoggerFactory loggerFactory)
             : this(configuration, loggerFactory, SharedHttpClient)
@@ -75,7 +78,17 @@ namespace FabrCore.Sdk
             IConfiguration configuration,
             ILoggerFactory loggerFactory,
             IFabrCoreModelConfigurationResolver modelConfigurationResolver)
+            : this(configuration, loggerFactory, modelConfigurationResolver, ModelCredentialProvider.Shared)
         {
+        }
+
+        internal FabrCoreChatClientService(
+            IConfiguration configuration,
+            ILoggerFactory loggerFactory,
+            IFabrCoreModelConfigurationResolver modelConfigurationResolver,
+            ModelCredentialProvider credentials)
+        {
+            _credentials = credentials;
             _configuration = configuration;
             _loggerFactory = loggerFactory;
             _logger = loggerFactory.CreateLogger<FabrCoreChatClientService>();
@@ -83,6 +96,8 @@ namespace FabrCore.Sdk
                 ?? throw new ArgumentNullException(nameof(modelConfigurationResolver));
             _emitAttributionHeaders = string.Equals(
                 _configuration[FabrCoreConfigurationKeys.EmitAttributionHeaders], "true", StringComparison.OrdinalIgnoreCase);
+            _logMessageContent = string.Equals(
+                _configuration[FabrCoreConfigurationKeys.LogModelMessageContent], "true", StringComparison.OrdinalIgnoreCase);
 
             _logger.LogDebug(
                 "FabrCoreChatClientService created with resolver {ResolverType}",
@@ -116,8 +131,16 @@ namespace FabrCore.Sdk
             if (!model.Provider.Equals("FoundryDecision", StringComparison.OrdinalIgnoreCase))
                 throw new NotSupportedException($"Model '{name}' requires provider FoundryDecision for decision calls.");
             var endpoint = new Uri(model.Uri.TrimEnd('/') + "/systemone", UriKind.Absolute);
-            var key = await GetApiKey(model.ApiKeyAlias);
-            return new FoundryDecisionClient(transport, endpoint, model.Model, key,
+            var key = await GetApiKey(model);
+            var credential = key is null ? _credentials.Get(model.ManagedIdentityClientId) : null;
+            return new FoundryDecisionClient(transport, endpoint, model, async (request, ct) =>
+                {
+                    if (credential is null)
+                        request.Headers.Add("api-key", key);
+                    else
+                        request.Headers.Authorization = new("Bearer",
+                            (await credential.GetTokenAsync(new TokenRequestContext([ModelCredentialProvider.Scope]), ct)).Token);
+                },
                 TimeSpan.FromSeconds(model.TimeoutSeconds > 0 ? model.TimeoutSeconds : 60), _emitAttributionHeaders);
         }
 
@@ -132,7 +155,7 @@ namespace FabrCore.Sdk
                 if (modelConfig.Provider.Equals("FoundryDecision", StringComparison.OrdinalIgnoreCase))
                     throw new NotSupportedException($"Use GetDecisionClient(\"{name}\") to call a Foundry Decision deployment.");
                 ModelDefaultsChatClient.ValidateConfiguration(modelConfig);
-                var apiKey = await GetApiKey(modelConfig.ApiKeyAlias);
+                var apiKey = await GetApiKey(modelConfig);
 
                 // Use config timeout if set, otherwise use parameter
                 var timeoutSeconds = modelConfig.TimeoutSeconds > 0 ? modelConfig.TimeoutSeconds : networkTimeoutSeconds;
@@ -173,7 +196,7 @@ namespace FabrCore.Sdk
                         ApplyAttributionPolicy(openAiClientOptions);
 
                         chatClient = CreateChatClient(
-                            new OpenAIClient(new ApiKeyCredential(apiKey), openAiClientOptions),
+                            new OpenAIClient(new ApiKeyCredential(apiKey!), openAiClientOptions),
                             modelConfig);
                         break;
 
@@ -185,7 +208,7 @@ namespace FabrCore.Sdk
                             ClientLoggingOptions = new System.ClientModel.Primitives.ClientLoggingOptions
                             {
                                 EnableLogging = true,
-                                EnableMessageContentLogging = true,
+                                EnableMessageContentLogging = _logMessageContent,
                                 LoggerFactory = _loggerFactory,
                                 EnableMessageLogging = true
 
@@ -193,11 +216,7 @@ namespace FabrCore.Sdk
                         };
                         ApplyAttributionPolicy(azureClientOptions);
 
-                        var azureClient = new AzureOpenAIClient(
-                            new Uri(modelConfig.Uri),
-                            new ApiKeyCredential(apiKey),
-                            azureClientOptions
-                        );
+                        var azureClient = CreateAzureClient(modelConfig, apiKey, azureClientOptions);
 
                         chatClient = CreateChatClient(azureClient, modelConfig);
                         break;
@@ -206,7 +225,7 @@ namespace FabrCore.Sdk
                     case "grok":
                     case "gemini":
                         chatClient = CreateChatClient(
-                            CreateOpenAICompatibleClient(apiKey, modelConfig.Uri, timeoutSeconds),
+                            CreateOpenAICompatibleClient(apiKey!, modelConfig.Uri, timeoutSeconds),
                             modelConfig);
                         break;
 
@@ -257,7 +276,7 @@ namespace FabrCore.Sdk
             try
             {
                 var modelConfig = await GetModelConfiguration(name);
-                var apiKey = await GetApiKey(modelConfig.ApiKeyAlias);
+                var apiKey = await GetApiKey(modelConfig);
 
                 // Use config timeout if set, otherwise use parameter
                 var timeoutSeconds = modelConfig.TimeoutSeconds > 0 ? modelConfig.TimeoutSeconds : networkTimeoutSeconds;
@@ -298,7 +317,7 @@ namespace FabrCore.Sdk
                         ApplyAttributionPolicy(audioClientOptions);
 
                         var client = new OpenAIClient(
-                            new ApiKeyCredential(apiKey),
+                            new ApiKeyCredential(apiKey!),
                             audioClientOptions
                         );
 
@@ -327,11 +346,7 @@ namespace FabrCore.Sdk
                         };
                         ApplyAttributionPolicy(azureAudioClientOptions);
 
-                        var client = new AzureOpenAIClient(
-                            new Uri(modelConfig.Uri),
-                            new ApiKeyCredential(apiKey),
-                            azureAudioClientOptions
-                        );
+                        var client = CreateAzureClient(modelConfig, apiKey, azureAudioClientOptions);
 
                         ChatClientsCreatedCounter.Add(1,
                             new KeyValuePair<string, object?>("provider", "azure"),
@@ -380,7 +395,7 @@ namespace FabrCore.Sdk
             try
             {
                 var modelConfig = await GetModelConfiguration(name);
-                var apiKey = await GetApiKey(modelConfig.ApiKeyAlias);
+                var apiKey = await GetApiKey(modelConfig);
 
 
                 switch (modelConfig.Provider.ToLowerInvariant())
@@ -397,7 +412,7 @@ namespace FabrCore.Sdk
 #pragma warning restore OPENAI001
                         ApplyAttributionPolicy(embeddingClientOptions);
 
-                        return new OpenAIClient(new ApiKeyCredential(apiKey), embeddingClientOptions)
+                        return new OpenAIClient(new ApiKeyCredential(apiKey!), embeddingClientOptions)
                             .GetEmbeddingClient(modelConfig.Model)
                             .AsIEmbeddingGenerator();
                     }
@@ -407,14 +422,14 @@ namespace FabrCore.Sdk
                         var azureEmbeddingClientOptions = new AzureOpenAIClientOptions();
                         ApplyAttributionPolicy(azureEmbeddingClientOptions);
 
-                        return new AzureOpenAIClient(new Uri(modelConfig.Uri), new ApiKeyCredential(apiKey), azureEmbeddingClientOptions)
+                        return CreateAzureClient(modelConfig, apiKey, azureEmbeddingClientOptions)
                             .GetEmbeddingClient(modelConfig.Model)
                             .AsIEmbeddingGenerator();
                     }
 
                     case "openrouter":
                     case "gemini":
-                        return CreateOpenAICompatibleClient(apiKey, modelConfig.Uri, timeoutSeconds: 60)
+                        return CreateOpenAICompatibleClient(apiKey!, modelConfig.Uri, timeoutSeconds: 60)
                             .GetEmbeddingClient(modelConfig.Model)
                             .AsIEmbeddingGenerator();
 
@@ -539,6 +554,27 @@ namespace FabrCore.Sdk
                     new KeyValuePair<string, object?>("model.config.name", name));
                 throw;
             }
+        }
+
+        /// <summary>Creates the Azure client with the key, or with the host's identity when there is none.</summary>
+        internal AzureOpenAIClient CreateAzureClient(ModelConfiguration model, string? apiKey, AzureOpenAIClientOptions options)
+        {
+            var endpoint = new Uri(model.Uri);
+            if (apiKey is not null)
+                return new AzureOpenAIClient(endpoint, new ApiKeyCredential(apiKey), options);
+
+            options.AddPolicy(new ManagedIdentityRefusalPolicy(model.Name), System.ClientModel.Primitives.PipelinePosition.PerCall);
+            return new AzureOpenAIClient(endpoint, _credentials.Get(model.ManagedIdentityClientId), options);
+        }
+
+        /// <summary>
+        /// Checks the model's sign-in settings and returns its key. Null only for managed identity, which
+        /// validation allows for the Azure and FoundryDecision providers.
+        /// </summary>
+        private async Task<string?> GetApiKey(ModelConfiguration model)
+        {
+            ModelConfigurationValidator.ValidateSignIn(model);
+            return model.Authentication == ModelAuthentication.ManagedIdentity ? null : await GetApiKey(model.ApiKeyAlias!);
         }
 
         private async Task<string> GetApiKey(string alias)

@@ -72,3 +72,9 @@ FabrCore.Sdk.ConversationMetadata.UpdatedAtUtc.get -> System.DateTime
 FabrCore.Sdk.ConversationMetadata.UpdatedAtUtc.init -> void
 FabrCore.Sdk.FabrCoreAgentProxy.GetConversationsAsync() -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<FabrCore.Sdk.ConversationMetadata!>!>!
 FabrCore.Sdk.FabrCoreAgentProxy.GetWorkerChatClientAsync(int networkTimeoutSeconds = 100) -> System.Threading.Tasks.Task<Microsoft.Extensions.AI.IChatClient!>!
+*REMOVED*FabrCore.Sdk.ModelConfigResponse.ApiKeyAlias.get -> string!
+FabrCore.Sdk.ModelConfigResponse.ApiKeyAlias.get -> string?
+FabrCore.Sdk.ModelConfigResponse.Authentication.get -> FabrCore.Core.ModelAuthentication
+FabrCore.Sdk.ModelConfigResponse.Authentication.set -> void
+FabrCore.Sdk.ModelConfigResponse.ManagedIdentityClientId.get -> string?
+FabrCore.Sdk.ModelConfigResponse.ManagedIdentityClientId.set -> void
