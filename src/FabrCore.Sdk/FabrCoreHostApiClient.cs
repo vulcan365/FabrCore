@@ -18,7 +18,9 @@ namespace FabrCore.Sdk
         public string Provider { get; set; } = string.Empty;
         public string Uri { get; set; } = string.Empty;
         public string Model { get; set; } = string.Empty;
-        public string ApiKeyAlias { get; set; } = string.Empty;
+        public string? ApiKeyAlias { get; set; }
+        public ModelAuthentication Authentication { get; set; }
+        public string? ManagedIdentityClientId { get; set; }
         public int TimeoutSeconds { get; set; }
         public int? MaxOutputTokens { get; set; }
         public string? ReasoningEffort { get; set; }
@@ -841,6 +843,8 @@ namespace FabrCore.Sdk
                 Uri = result.Uri,
                 Model = result.Model,
                 ApiKeyAlias = result.ApiKeyAlias,
+                Authentication = result.Authentication,
+                ManagedIdentityClientId = result.ManagedIdentityClientId,
                 TimeoutSeconds = result.TimeoutSeconds,
                 MaxOutputTokens = result.MaxOutputTokens,
                 ReasoningEffort = result.ReasoningEffort,

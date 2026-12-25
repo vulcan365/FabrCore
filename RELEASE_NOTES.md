@@ -1,5 +1,18 @@
 # Unreleased
 
+## Azure models without API keys
+
+- **`Authentication: "ManagedIdentity"`.** Azure and FoundryDecision models can sign in with the host's Azure identity
+  instead of a key. `ApiKeyAlias` is now optional, and `ManagedIdentityClientId` picks a user-assigned identity. The host
+  refuses to start when such a model is misconfigured or has no identity. Models that use keys need no change.
+  [Setup](docs/skills/fabrcore-server/SKILL.md#azure-without-api-keys)
+- **Decision retries and usage.** Decision calls are tried up to three times when the service is busy, within the model's
+  timeout, and now count toward the agent's token usage and budgets.
+- **Prompt logging is off by default.** The Azure chat client no longer writes prompts and replies to the log at Debug level.
+  Set `FabrCore:LogModelMessageContent` to `true` to restore it.
+- **Source change.** `ModelConfiguration.ApiKeyAlias` and `ModelConfigResponse.ApiKeyAlias` are now nullable, so custom code
+  that reads them may get a nullable warning.
+
 ## Agent connections in tools
 
 Derive new plugins from `FabrCorePlugin` for `Connections`, `AgentHost`, `Config`,

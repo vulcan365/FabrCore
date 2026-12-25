@@ -42,7 +42,8 @@ public class TestChatClientService : IFabrCoreChatClientService
             return Task.FromResult(_mockClient);
 
         var modelConfig = GetModelConfig(name);
-        var apiKey = GetApiKeyValue(modelConfig.ApiKeyAlias);
+        var apiKey = GetApiKeyValue(modelConfig.ApiKeyAlias
+            ?? throw new NotSupportedException($"Model '{name}' has no ApiKeyAlias. This test service signs in with API keys only."));
         var timeoutSeconds = modelConfig.TimeoutSeconds > 0 ? modelConfig.TimeoutSeconds : networkTimeoutSeconds;
 
         IChatClient client = modelConfig.Provider.ToLowerInvariant() switch

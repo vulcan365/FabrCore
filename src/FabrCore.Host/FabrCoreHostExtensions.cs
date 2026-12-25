@@ -576,6 +576,8 @@ namespace FabrCore.Host
                     FabrCore.Sdk.IFabrCoreModelConfigurationResolver,
                     Services.ConfigurationStoreModelConfigurationResolver>();
                 logger.LogDebug("In-process model configuration resolver added");
+                // After the cloud sync service, so it sees the configuration the host starts with.
+                builder.Services.AddHostedService(sp => ActivatorUtilities.CreateInstance<Services.ModelSignInStartupCheck>(sp));
 
                 var registryAssemblies = options.RegistryAssemblies?.Distinct().ToArray();
                 if (registryAssemblies is null)

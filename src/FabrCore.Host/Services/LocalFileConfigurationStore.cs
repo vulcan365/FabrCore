@@ -22,6 +22,8 @@ public sealed class LocalFileConfigurationStore : IFabrCoreConfigurationStore
 
     public bool SupportsWrites => true;
 
+    internal bool FileExists => File.Exists(configFilePath);
+
     public async Task<FabrCoreConfiguration> GetConfigurationAsync(CancellationToken cancellationToken = default)
     {
         if (!File.Exists(configFilePath))

@@ -283,6 +283,11 @@ internal sealed class FakeChatClientService : IFabrCoreChatClientService
     public List<string> RequestedClients { get; } = [];
     public ModelConfiguration? ModelConfiguration { get; set; }
 
+    public IFabrCoreDecisionClient? DecisionClient { get; init; }
+
+    public Task<IFabrCoreDecisionClient> GetDecisionClient(string name) =>
+        Task.FromResult(DecisionClient ?? throw new NotSupportedException());
+
     public Task<IChatClient> GetChatClient(string name, int networkTimeoutSeconds = 100)
     {
         RequestedClients.Add(name);

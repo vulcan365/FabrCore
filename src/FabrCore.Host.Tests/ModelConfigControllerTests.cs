@@ -54,6 +54,7 @@ public sealed class ModelConfigControllerTests
             Assert.AreEqual("none", document.RootElement.GetProperty("ReasoningEffort").GetString());
             Assert.AreEqual("Responses", document.RootElement.GetProperty("ChatApi").GetString());
             Assert.AreEqual(1000, document.RootElement.GetProperty("MaxOutputTokens").GetInt32());
+            Assert.AreEqual("ApiKey", document.RootElement.GetProperty("Authentication").GetString());
         }
         finally
         {

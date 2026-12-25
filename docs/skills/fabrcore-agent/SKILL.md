@@ -64,9 +64,11 @@ var result = await client.DecideAsync("My subscription was charged twice.", ques
 var probability = result["answers"]!["billing"]!["noul"]!.GetValue<double>();
 ```
 
-The client accepts JSON state, named `choice`, `score`, or `noul` questions, and optional image assets. It returns the full response including answers and usage. The alias resolves through the same model and credential stores as other agents' model clients.
+The client accepts JSON state, named `choice`, `score`, or `noul` questions, and optional image assets. It returns the full response including answers and usage. The alias resolves through the same model and credential stores as other agents' model clients. Calls count toward the agent's token usage, budgets and monitoring.
 
-For standalone configuration, set the model provider to `FoundryDecision`, the URI to the resource root followed by `/providers/microsoft/v1`, and the model to the actual Azure deployment name. Insights also manages the route and credentials for gateway-enabled clusters. Both the cluster SDK and Insights gateway must support Decision.
+A busy or briefly unavailable service (408, 429, 500, 502, 503, 504 or a lost connection) is tried up to three times, honoring `Retry-After`, within the model's `TimeoutSeconds`.
+
+For standalone configuration, set the model provider to `FoundryDecision` (with an API key, or [without one](../fabrcore-server/SKILL.md#azure-without-api-keys)), the URI to the resource root followed by `/providers/microsoft/v1`, and the model to the actual Azure deployment name. Insights also manages the route and credentials for gateway-enabled clusters. Both the cluster SDK and Insights gateway must support Decision.
 
 Microsoft documents separate endpoints for [Microsoft-Decision-1.1](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/use-foundry-models-microsoft-decision), [agents using Responses](https://learn.microsoft.com/en-us/azure/foundry/agents/quickstarts/responses-api), and [Azure OpenAI Decisions](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/decisions).
 

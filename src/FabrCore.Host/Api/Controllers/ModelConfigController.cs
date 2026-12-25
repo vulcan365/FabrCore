@@ -40,6 +40,8 @@ namespace FabrCore.Host.Api.Controllers
                     modelConfig.Uri,
                     modelConfig.Model,
                     modelConfig.ApiKeyAlias,
+                    modelConfig.Authentication,
+                    modelConfig.ManagedIdentityClientId,
                     modelConfig.TimeoutSeconds,
                     modelConfig.MaxOutputTokens,
                     modelConfig.ReasoningEffort,

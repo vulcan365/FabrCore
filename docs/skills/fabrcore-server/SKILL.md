@@ -433,6 +433,8 @@ Configuration ownership:
 - `FabrCore:AdminAuthentication:ApiKey` authenticates direct non-cloud callers of privileged
   Host APIs, including remote model-configuration and API-key lookup. Separate SDK processes
   must configure the same value so `FabrCoreHostApiClient` can send it as a Bearer credential.
+- `FabrCore:LogModelMessageContent` lets the Azure chat client write prompts and replies to the log at Debug level.
+  It is off by default; use it only in development.
 - `FabrCore:EmitAttributionHeaders` opts OpenAI-compatible LLM requests into per-agent attribution
   headers. Leave it false unless the endpoint is trusted to receive agent and trace metadata.
 - `FabrCore:Storage:UserHandle` is an optional default principal handle for the SDK storage-provider
@@ -465,10 +467,12 @@ below.
   "ModelConfigurations": [
     {
       "Name": "string",              // Required: unique model name
-      "Provider": "string",          // Required: OpenAI | Azure | OpenRouter | Grok | Gemini
+      "Provider": "string",          // Required: OpenAI | Azure | FoundryDecision | OpenRouter | Grok | Gemini
       "Uri": "string",               // Required for Azure, optional for others
       "Model": "string",             // Required: model identifier
-      "ApiKeyAlias": "string",       // Required: references an entry in ApiKeys
+      "ApiKeyAlias": "string",       // Required with ApiKey: references an entry in ApiKeys
+      "Authentication": "ApiKey",    // Optional: ApiKey (default) | ManagedIdentity (Azure and FoundryDecision only)
+      "ManagedIdentityClientId": "string", // Optional: the user-assigned identity to use with ManagedIdentity
       "TimeoutSeconds": 120,         // Optional: HTTP timeout (default 120)
       "MaxOutputTokens": 16384,      // Optional: cap sent on every request; unset sends no cap
       "ReasoningEffort": "none",    // Optional: none | low | medium | high | xhigh
@@ -501,7 +505,8 @@ below.
 | Provider | Uri Required | Notes |
 |----------|-------------|-------|
 | `OpenAI` | No | Uses default OpenAI endpoint |
-| `Azure` | Yes | Azure OpenAI resource URL |
+| `Azure` | Yes | Azure OpenAI resource URL. Can sign in with a [managed identity](#azure-without-api-keys) |
+| `FoundryDecision` | Yes | Resource URL followed by `/providers/microsoft/v1`. Used through `GetDecisionClient`; can sign in with a managed identity |
 | `OpenRouter` | No | Uses OpenRouter endpoint |
 | `Grok` | No | xAI Grok models |
 | `Gemini` | No | Google Gemini models |
@@ -552,6 +557,31 @@ Any OpenAI-compatible endpoint can be used by setting `Provider: "OpenAI"` and a
   ]
 }
 ```
+
+### Azure without API keys
+
+`Authentication: "ManagedIdentity"` signs in with the host's Azure identity. It works with the `Azure` and
+`FoundryDecision` providers, and `ApiKeyAlias` must be left out:
+
+```json
+{
+  "ModelConfigurations": [
+    { "Name": "default", "Provider": "Azure", "Uri": "https://your-resource.cognitiveservices.azure.com/openai/v1",
+      "Model": "your-chat-deployment", "ChatApi": "Responses", "Authentication": "ManagedIdentity" },
+    { "Name": "embeddings", "Provider": "Azure", "Uri": "https://your-resource.cognitiveservices.azure.com",
+      "Model": "your-embedding-deployment", "Authentication": "ManagedIdentity" },
+    { "Name": "decision", "Provider": "FoundryDecision", "TimeoutSeconds": 10,
+      "Uri": "https://your-resource.cognitiveservices.azure.com/providers/microsoft/v1",
+      "Model": "your-decision-deployment", "Authentication": "ManagedIdentity" }
+  ]
+}
+```
+
+- With `ChatApi: "Responses"` the Azure `Uri` ends in `/openai/v1`. Embeddings use the resource address alone.
+- Give the identity the `Cognitive Services User` role on the resource.
+- Set `ManagedIdentityClientId`, or the `AZURE_CLIENT_ID` environment variable, for a user-assigned identity. With neither, the system-assigned identity is used.
+- The host gets a token at startup, without calling a model. It refuses to start when it can't, and never falls back to a key.
+- On a developer PC, set `ASPNETCORE_ENVIRONMENT` to `Development` and sign in with `az login`, Visual Studio or `azd`.
 
 ### Multiple Models
 
@@ -1113,12 +1143,17 @@ or custom `IFabrCoreConfigurationStore` implementation. The HTTP path is only th
   "Uri": null,
   "Model": "gpt-4o",
   "ApiKeyAlias": "openai-key",
+  "Authentication": "ApiKey",
+  "ManagedIdentityClientId": null,
   "TimeoutSeconds": 120,
   "MaxOutputTokens": 16384,
   "ReasoningEffort": "none",
   "ContextWindowTokens": 128000
 }
 ```
+
+`ApiKeyAlias` is null when `Authentication` is `ManagedIdentity`. A separate SDK process that resolves such a model
+through this route signs in with its own identity, not the Host's.
 
 #### GET `/modelconfig/apikey/{alias}` — Get API key value
 

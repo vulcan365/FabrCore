@@ -1,0 +1,22 @@
+{
+  "ModelConfigurations": [
+    {
+      "Name": "default",
+      "Provider": "Azure",
+      "Uri": "https://your-resource.cognitiveservices.azure.com/openai/v1",
+      "Model": "your-chat-deployment",
+      "ChatApi": "Responses",
+      "Authentication": "ManagedIdentity",
+      "TimeoutSeconds": 120,
+      "ContextWindowTokens": 128000
+    },
+    {
+      "Name": "embeddings",
+      "Provider": "Azure",
+      "Uri": "https://your-resource.cognitiveservices.azure.com",
+      "Model": "your-embedding-deployment",
+      "Authentication": "ManagedIdentity"
+    }
+  ],
+  "ApiKeys": []
+}
