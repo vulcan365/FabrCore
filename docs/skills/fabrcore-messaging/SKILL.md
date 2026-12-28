@@ -512,8 +512,8 @@ of what matters for messaging in SQL mode (standalone bypasses ACL):
 - **Principal-initiated sends** (`PrincipalGrain.SendAndReceiveMessage`/`SendMessage`/`SendEvent`)
   require `agent.message.allow` on the target; `CreateAgent`/`ResetAgent`/`UntrackAgent` require
   `agent.create`/`agent.reconfigure`/`agent.destroy`.
-- **Agent-to-agent hops within a principal are trusted; cross-principal a2a hops are
-  ACL-checked sender-side** ("a2a" here means agent-to-agent messaging inside the cluster, not the
+- **Agent-to-agent hops within a principal are allowed unless a rule explicitly denies them;
+  cross-principal a2a hops need a grant. Both are checked sender-side** ("a2a" here means agent-to-agent messaging inside the cluster, not the
   Agent2Agent (A2A) protocol — that is an ingress addon, **fabrcore-a2a**, whose callers arrive as
   an ordinary principal and are then subject to these same rules) (the acting principal derives from the sending grain's key, never
   from the spoofable `FromHandle`). Unauthorized sends throw `AclDeniedException` in Enforce mode.

@@ -37,7 +37,9 @@ Key consequences to design around:
 - **Cross-principal traffic is denied until granted.** The default state of the system is safe;
   your UI's job is mostly *adding* access, rarely restricting it.
 - **Deny beats the implicit same-principal allow** — this is how you disable a capability
-  entirely (e.g. ban a principal from creating agents with `agent.create.deny` on `*:*`).
+  entirely (e.g. ban a principal from creating agents with `agent.create.deny` on `*:*`), or keep one
+  agent of a principal away from another with `agent.message.deny`. Replies, and messages to the
+  principal itself, are never blocked.
 - **The System principal bypasses everything.** Never show it as "editable like the others" —
   see §4.1.
 
