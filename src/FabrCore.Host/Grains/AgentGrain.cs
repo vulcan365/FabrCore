@@ -1416,10 +1416,10 @@ namespace FabrCore.Host.Grains
         /// derived from this grain's key — <c>FromHandle</c> is spoofable routing metadata and
         /// never trusted for authorization. Response and system messages (<c>_status</c>/<c>_error</c>)
         /// are exempt: the reply leg of an already-authorized request must not be blocked.
-        /// Same-principal hops of a chain that previously crossed a principal boundary are
-        /// logged (advisory) but never blocked.
+        /// Agents of the sender's own principal can be messaged unless a rule explicitly denies it.
+        /// Hops there of a chain that previously crossed a principal boundary are also logged (advisory).
         /// </summary>
-        private void EnforceCrossPrincipalAcl(AgentMessage request, string targetHandle)
+        private void EnforceMessageAcl(AgentMessage request, string targetHandle)
         {
             // Inherit the inbound breadcrumb so chains this agent composes stay tagged.
             var execution = _messageExecution.Value;
@@ -1440,12 +1440,28 @@ namespace FabrCore.Host.Grains
             {
                 if (request.CrossPrincipalOrigin is not null)
                     _acl.NoteTaggedSamePrincipalHop(request, myPrincipal, targetHandle);
+                EnforceSamePrincipalDeny(myPrincipal, myHandle, targetHandle, request);
                 return;
             }
 
             var (targetPrincipal, _) = HandleUtilities.ParseHandle(targetHandle);
             _acl.Authorize(new AclSubjectContext(myPrincipal, myHandle), FabrActions.AgentMessage, targetHandle, request);
             _acl.StampAndWarnCrossPrincipal(request, myPrincipal, targetPrincipal);
+        }
+
+        /// <summary>
+        /// Honors an explicit deny between agents of one principal. Anything else the evaluator says is
+        /// allowed there, and isn't audited, because it is ordinary traffic. Delivery to the principal
+        /// itself is never blocked: it is how an agent reaches its own person.
+        /// </summary>
+        private void EnforceSamePrincipalDeny(string myPrincipal, string myHandle, string targetHandle, AgentMessage? request = null)
+        {
+            if (string.Equals(targetHandle, myPrincipal, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            var subject = new AclSubjectContext(myPrincipal, myHandle);
+            if (_acl.Evaluator.Evaluate(subject, FabrActions.AgentMessage, targetHandle).Outcome == AclOutcome.Deny)
+                _acl.Authorize(subject, FabrActions.AgentMessage, targetHandle, request);
         }
 
         /// <summary>
@@ -1466,10 +1482,10 @@ namespace FabrCore.Host.Grains
         }
 
         /// <summary>
-        /// Sender-side ACL enforcement for cross-principal event delivery on the default agent
+        /// Sender-side ACL enforcement for event delivery to one agent on the default agent
         /// event stream (namespaced pub/sub streams are out of scope for ACL).
         /// </summary>
-        private void EnforceCrossPrincipalEventAcl(string? channel)
+        private void EnforceEventAcl(string? channel)
         {
             if (string.IsNullOrWhiteSpace(channel))
                 return;
@@ -1478,7 +1494,10 @@ namespace FabrCore.Host.Grains
             var (myPrincipal, _) = HandleUtilities.ParseHandle(myHandle);
 
             if (IsSamePrincipalTarget(myPrincipal, channel))
+            {
+                EnforceSamePrincipalDeny(myPrincipal, myHandle, channel);
                 return;
+            }
 
             _acl.Authorize(new AclSubjectContext(myPrincipal, myHandle), FabrActions.AgentMessage, channel);
         }
@@ -1499,7 +1518,7 @@ namespace FabrCore.Host.Grains
             }
 
             if (!string.IsNullOrWhiteSpace(request.ToHandle))
-                EnforceCrossPrincipalAcl(request, request.ToHandle);
+                EnforceMessageAcl(request, request.ToHandle);
 
             using var activity = ActivitySource.StartActivity("SendAndReceiveMessage", ActivityKind.Client);
             activity?.SetTag("message.from", request.FromHandle);
@@ -1566,7 +1585,7 @@ namespace FabrCore.Host.Grains
             if (string.IsNullOrEmpty(request.ToHandle))
                 throw new ArgumentException("ToHandle cannot be null or empty after resolution", nameof(request));
 
-            EnforceCrossPrincipalAcl(request, request.ToHandle);
+            EnforceMessageAcl(request, request.ToHandle);
 
             using var activity = ActivitySource.StartActivity("SendMessage", ActivityKind.Producer);
             activity?.SetTag("message.from", request.FromHandle);
@@ -1620,7 +1639,7 @@ namespace FabrCore.Host.Grains
                 if (EventStreamSubscription.TargetsAgentEventStream(request))
                 {
                     request.Channel = ResolveTargetHandle(request.Channel);
-                    EnforceCrossPrincipalEventAcl(request.Channel);
+                    EnforceEventAcl(request.Channel);
                 }
 
                 var streamName = EventStreamSubscription.ToStreamName(request);

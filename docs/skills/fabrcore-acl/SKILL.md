@@ -45,7 +45,7 @@ observable through a pluggable security audit provider.
 ## Overview
 
 - **In SQL mode, deny by default across principals.** A principal (and its agents) always has full access to
-  its own agents; anything cross-principal requires an explicit grant.
+  its own agents unless a rule explicitly denies it; anything cross-principal requires an explicit grant.
 - **Permissions use 3-dot notation:** `entity.behavior.effect` — e.g. `agent.message.allow`,
   `agent.create.deny`. Effects are only `allow` and `deny`; **deny overrides allow**.
 - **Agent-to-agent (a2a) traffic is enforced.** Throughout this skill "a2a" is FabrCore's
@@ -134,7 +134,9 @@ Disabled bypass → System bypass → explicit DENY → same-principal implicit 
 → explicit ALLOW → default deny
 ```
 Deny sits **before** the same-principal implicit allow so `agent.create.deny` on `*:*` can
-disable an action entirely for a subject. Zero-config behavior is unchanged (no deny grants
+disable an action entirely for a subject. An explicit `agent.message.deny` also stops messages and
+events from one agent to another agent of the same principal (hosts up to 2.2.6 evaluated such a rule
+but didn't enforce it between agents). An agent can always reach its own principal. Zero-config behavior is unchanged (no deny grants
 exist by default). Subject identities resolved per evaluation: the principal, the acting agent
 handle (a2a only), stored group memberships, dynamic groups, and effective roles (direct +
 via groups).
@@ -195,7 +197,7 @@ That transitive hop runs as P2 and is **not blocked** — it is made visible ins
   processing inherit it automatically (agent authors do nothing).
 - If a tagged chain crosses a *second* principal boundary, the host logs a warning and emits a
   `BoundaryCrossing` audit event naming the origin, sender, target, and hop count.
-- Same-principal hops of a tagged chain are logged at Debug.
+- Same-principal hops of a tagged chain are logged at Debug. Only a denied one is audited as an ACL decision.
 - `Kind == Response` and system messages (`_status`/`_error`) are exempt from the a2a check so
   authorized request/reply round-trips can't be broken; the breadcrumb still flows on responses.
 

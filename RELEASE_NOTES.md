@@ -13,6 +13,13 @@
 - **Source change.** `ModelConfiguration.ApiKeyAlias` and `ModelConfigResponse.ApiKeyAlias` are now nullable, so custom code
   that reads them may get a nullable warning.
 
+## Deny rules between agents of one principal
+
+- **An explicit `agent.message.deny` now counts between two agents of the same principal**, for requests, one-way messages
+  and events. Before, the evaluator said "denied" but the message still went through. Without such a rule nothing changes:
+  agents of one principal may message each other. Replies, system messages and messages to the principal itself stay exempt.
+  **Check broad deny rules before upgrading**, such as `agent.message.deny` on `*:*`: they now apply here too.
+
 ## Agent connections in tools
 
 Derive new plugins from `FabrCorePlugin` for `Connections`, `AgentHost`, `Config`,
