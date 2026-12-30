@@ -22,10 +22,13 @@ internal static class SelectionScaleExperiment
         var modelFile = values.GetValueOrDefault("models", config["Eval:ModelConfigurationPath"] ?? "fabrcore.json");
         var models = JsonSerializer.Deserialize<FabrCoreConfiguration>(await File.ReadAllTextAsync(modelFile, ct), json)!;
         using var logs = LoggerFactory.Create(b => b.AddSimpleConsole().SetMinimumLevel(LogLevel.Warning));
+        var decisions = DecisionEvaluation.Configure(models, values.GetValueOrDefault("decisions", "auto"));
         var resolver = new LocalModelResolver(models);
-        var clients = new MeasuredClients(new FabrCoreChatClientService(config, logs, resolver));
+        var clients = new MeasuredClients(new FabrCoreChatClientService(config, logs, resolver), decisions);
         var model = values.GetValueOrDefault("model", "default");
         var iterations = int.Parse(values.GetValueOrDefault("iterations", "3"));
+        var delay = int.Parse(values.GetValueOrDefault("case-delay-ms", "0"));
+        if (delay is < 0 or > 60000) throw new ArgumentOutOfRangeException("case-delay-ms");
         var minimal = bool.Parse(values.GetValueOrDefault("minimal-selection", "false"));
         var verify = bool.Parse(values.GetValueOrDefault("verify-selection", "false"));
         if (iterations is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(iterations));
@@ -61,7 +64,7 @@ internal static class SelectionScaleExperiment
         await File.WriteAllTextAsync(Path.Combine(directory, "fixture.json"), JsonSerializer.Serialize(new { headers, questions }, json), ct);
         var report = new ScaleReport
         {
-            PreferMinimalSelection = minimal,
+            Decisions = decisions, PreferMinimalSelection = minimal, CaseDelayMs = delay,
             Model = $"{model}:{(await resolver.GetModelConfigurationAsync(model)).Model}",
             MemoryBinaryHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(typeof(IAgentMemoryService).Assembly.Location, ct)))
         };
@@ -91,14 +94,18 @@ internal static class SelectionScaleExperiment
                     var retriever = services.GetRequiredService<IMemoryRetriever>();
                     foreach (var question in questions)
                     {
+                        if (delay > 0 && report.Cases.Count > 0) await Task.Delay(delay, ct);
+                        var timer = System.Diagnostics.Stopwatch.StartNew();
                         var selected = await retriever.SelectRelevantMemoriesAsync(question.Query, ordered, 5, ct: ct);
+                        timer.Stop();
                         var calls = new List<Call>();
                         while (clients.Calls.TryDequeue(out var call)) calls.Add(call);
                         var passed = selected.ToHashSet().SetEquals(question.Expected) && calls.Count >= 1
                             && calls.Count(c => c.ResponseSchemaName != "decision") <= (variant.Verify ? 2 : 1)
                             && calls.Count(c => c.ResponseSchemaName == "decision") <= 4
+                            && (decisions.Mode != "required" || calls.Count(c => c.ResponseSchemaName == "decision") == 4)
                             && calls.All(call => call.Error is null);
-                        report.Cases.Add(new(iteration + 1, compact, variant.Verify, question.Id, passed, selected, calls, ordered.Select(h => h.MemoryId).ToArray()));
+                        report.Cases.Add(new(iteration + 1, compact, variant.Verify, question.Id, passed, selected, calls, ordered.Select(h => h.MemoryId).ToArray(), timer.ElapsedMilliseconds));
                         await File.WriteAllTextAsync(reportPath, JsonSerializer.Serialize(report, json), ct);
                         Console.WriteLine($"{iteration + 1}/{(variant.Verify ? "verified" : compact ? "compact" : "control")}/{question.Id}: {(passed ? "PASS" : "FAIL")}");
                     }
@@ -109,18 +116,20 @@ internal static class SelectionScaleExperiment
         catch (Exception ex) { report.Status = "failed"; report.Error = ex.GetType().Name; throw; }
         finally { await File.WriteAllTextAsync(reportPath, JsonSerializer.Serialize(report, json), CancellationToken.None); }
         Console.WriteLine($"Scale experiment: {reportPath}");
-        return report.Cases.All(c => c.Passed) ? 0 : 2;
+        return decisions.Passed && report.Cases.All(c => c.Passed) ? 0 : 2;
     }
 
     private sealed record Question(string Id, string Query, Guid[] Expected);
-    private sealed record Case(int Iteration, bool Compact, bool Verified, string Question, bool Passed, IReadOnlyList<Guid> Selected, List<Call> Calls, Guid[] HeaderOrder);
+    private sealed record Case(int Iteration, bool Compact, bool Verified, string Question, bool Passed, IReadOnlyList<Guid> Selected, List<Call> Calls, Guid[] HeaderOrder, long WallMs);
     private sealed class ScaleReport
     {
+        public required DecisionEvaluation Decisions { get; init; }
         public string Version { get; } = "selection-scale-v2";
         public string Status { get; set; } = "running";
         public string? Error { get; set; }
         public string Model { get; set; } = "";
         public string MemoryBinaryHash { get; set; } = "";
+        public int CaseDelayMs { get; init; }
         public bool PreferMinimalSelection { get; set; }
         public List<Case> Cases { get; } = [];
     }

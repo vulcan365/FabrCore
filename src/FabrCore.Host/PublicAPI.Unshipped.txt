@@ -157,3 +157,5 @@ FabrCore.Host.Configuration.A2AAgentDefaults.ProtocolVersion.get -> string!
 FabrCore.Host.Configuration.A2AAgentDefaults.ProtocolVersion.set -> void
 FabrCore.Host.Configuration.A2AAgentOptions.ProtocolVersion.get -> string?
 FabrCore.Host.Configuration.A2AAgentOptions.ProtocolVersion.set -> void
+FabrCore.Services.GraphRag.GraphRagHarnessExtensions
+static FabrCore.Services.GraphRag.GraphRagHarnessExtensions.WithGraphRag(this FabrCore.Sdk.FabrCoreHarnessOptions! options, System.IServiceProvider! services, System.Collections.Generic.IReadOnlyList<string!>! allowedScopes, int limit = 3, int maxContextCharacters = 6000) -> FabrCore.Sdk.FabrCoreHarnessOptions!

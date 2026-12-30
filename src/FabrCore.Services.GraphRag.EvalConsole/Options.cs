@@ -10,9 +10,9 @@ internal sealed record Options(string Command, Dictionary<string, string> Values
     public static Options Parse(string[] args)
     {
         var command = args.Length > 0 && !args[0].StartsWith("--") ? args[0] : "run";
-        if (command is not ("run" or "compare" or "init" or "fetch" or "trace")) throw new ArgumentException($"Unknown command '{command}'.");
+        if (command is not ("run" or "compare" or "init" or "fetch" or "trace" or "harness")) throw new ArgumentException($"Unknown command '{command}'.");
         var values = new Dictionary<string, string>();
-        var allowed = new[] { "mode", "model", "models", "manifest", "max-documents", "max-chars", "iterations", "output", "cache", "response", "description-chars", "relations", "evidence", "repair", "result-cache", "reingest", "embedding-cache", "taxonomy-cache", "sections-per-batch", "endpoint-aliases", "input", "document-concurrency", "taxonomy-names" };
+        var allowed = new[] { "decisions", "graph-chars", "memory-chars", "mode", "model", "models", "manifest", "max-documents", "max-chars", "iterations", "output", "cache", "response", "description-chars", "relations", "evidence", "repair", "result-cache", "reingest", "embedding-cache", "taxonomy-cache", "sections-per-batch", "endpoint-aliases", "input", "document-concurrency", "taxonomy-names" };
         for (var i = command == args.FirstOrDefault() ? 1 : 0; i < args.Length; i += 2)
         {
             var key = args[i].StartsWith("--") ? args[i][2..] : "";
@@ -48,6 +48,12 @@ internal sealed record Options(string Command, Dictionary<string, string> Values
             throw new ArgumentException("--taxonomy-names must be current or structured.");
         if (relations is "policy" or "policy-obligation" && values.GetValueOrDefault("response", "prompt") != "schema")
             throw new ArgumentException("--relations policy requires --response schema.");
+        if (values.ContainsKey("decisions") && command is "init" or "fetch" or "trace")
+            throw new ArgumentException("--decisions requires an evaluation command.");
+        if (command == "harness" && values.Keys.Any(k => k is not ("model" or "models" or "decisions" or "output" or "iterations" or "graph-chars" or "memory-chars")))
+            throw new ArgumentException("Unsupported harness option. See --help.");
+        if (command != "harness" && (values.ContainsKey("graph-chars") || values.ContainsKey("memory-chars")))
+            throw new ArgumentException("--graph-chars and --memory-chars require harness.");
         var result = new Options(command, values);
         if (values.ContainsKey("sections-per-batch"))
         {

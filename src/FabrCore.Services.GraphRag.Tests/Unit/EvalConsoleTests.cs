@@ -1,3 +1,11 @@
+using FabrCore.Core;
+using FabrCore.Services.GraphRag.Services;
+using FabrCore.Services.Memory.Models;
+using FabrCore.Services.Memory.Services;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Agents.AI;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using FabrCore.Services.GraphRag.EvalConsole;
 using FabrCore.Sdk;
 using Microsoft.Extensions.AI;
@@ -7,6 +15,118 @@ namespace FabrCore.Services.GraphRag.Tests.Unit;
 [TestClass]
 public sealed class EvalConsoleTests
 {
+    [TestMethod]
+    public void HarnessPrioritizesNamedEndpointsBeforeTruncation()
+    {
+        var json = JsonSerializer.Serialize(new
+        {
+            relationships = new { edges = new[]
+            {
+                new { SourceScope = "s", TargetScope = "s", SourceName = "Other", TargetName = new string('x', 700) },
+                new { SourceScope = "s", TargetScope = "private", SourceName = "Delta", TargetName = "hidden" },
+                new { SourceScope = "s", TargetScope = "s", SourceName = "Delta", TargetName = "Team A" }
+            } }
+        });
+        var text = GraphRagHarnessExtensions.FormatEvidence(json, ["s"], 512, "Who owns Delta?");
+        Assert.Contains("Team A", text);
+        Assert.DoesNotContain("hidden", text);
+        Assert.IsLessThanOrEqualTo(512, text.Length);
+    }
+
+    [TestMethod]
+    public async Task PromptedSelectionValidatesLabelsWithoutChangingCallerOptions()
+    {
+        var inner = new UsageClient { Response = new ChatResponse(new ChatMessage(ChatRole.Assistant, """{"selected_memories":["9"]}""")) };
+        var schema = JsonSerializer.SerializeToElement(new { properties = new { selected_memories = new { items = new { @enum = new[] { "0" } } } } });
+        var options = new ChatOptions { ResponseFormat = ChatResponseFormat.ForJsonSchema(schema, "memory_selection_v1") };
+        using var client = new PromptedSelectionClient(inner);
+        await Assert.ThrowsAsync<InvalidDataException>(() => client.GetResponseAsync("choose", options));
+        Assert.IsNull(inner.LastOptions!.ResponseFormat);
+        Assert.IsNotNull(options.ResponseFormat);
+        inner.Response = new ChatResponse(new ChatMessage(ChatRole.Assistant, """{"selected_memories":["0"]}"""));
+        Assert.AreSame(inner.Response, await client.GetResponseAsync("choose", options));
+    }
+
+    [TestMethod]
+    public async Task GraphFirstHarnessPinsScopesAndPreservesTheQuestionForMemory()
+    {
+        var search = new CombinedHarness.FixtureSearch();
+        using var services = new ServiceCollection().AddSingleton<IKnowledgeSearchService>(search).BuildServiceProvider();
+        var options = new FabrCoreHarnessOptions { DisableTodoProvider = true, DisableAgentModeProvider = true, DisableOpenTelemetry = true };
+        Assert.Throws<ArgumentException>(() => options.WithGraphRag(services, []));
+        var scopes = new[] { "eval:atlas" };
+        options.WithGraphRag(services, scopes, maxContextCharacters: 512);
+        scopes[0] = "private";
+        string? receivedQuery = null;
+        var memory = new AgentMemoryContextProvider((query, _) =>
+        {
+            receivedQuery = query;
+            return Task.FromResult(new MemoryRecallResult());
+        }, _ => "memory evidence", 512);
+        options.AIContextProviders = [.. options.AIContextProviders!, memory];
+        var client = new UsageClient { Response = new ChatResponse(new ChatMessage(ChatRole.Assistant, "done")) };
+        var harness = new FabrCoreHarnessAgent(client, options);
+        const string query = "Give the channel and owner.";
+        await harness.RunAsync(query, await harness.CreateSessionAsync());
+        Assert.AreEqual(query, receivedQuery);
+        Assert.AreEqual(query, search.LastRequest!.Query);
+        Assert.AreEqual("eval:atlas", search.LastRequest.Scopes.Single());
+        var graph = client.LastMessages.Single(m => m.AuthorName == "agent-graphrag").Text;
+        Assert.Contains("CEDAR-14", graph);
+        Assert.DoesNotContain("OUTSIDE-735", graph);
+        Assert.AreEqual("memory evidence", client.LastMessages.Single(m => m.AuthorName == "agent-memory").Text);
+    }
+
+    [TestMethod]
+    public void HarnessFiltersBothEdgeEndpointsAndReservesRoomForChunks()
+    {
+        Assert.IsTrue(GraphRagHarnessExtensions.IsCompoundQuery("Give the channel AND owner."));
+        Assert.IsFalse(GraphRagHarnessExtensions.IsCompoundQuery("Who owns the API?"));
+        var json = JsonSerializer.Serialize(new
+        {
+            relationships = new { api = new[]
+            {
+                new { SourceScope = "private", TargetScope = "ok", SourceName = "secret" },
+                new { SourceScope = "ok", TargetScope = "private", SourceName = "secret" },
+                new { SourceScope = "ok", TargetScope = "ok", SourceName = "owner" + new string('x', 1024) }
+            } },
+            chunks = new[] { new { scope = "private", content = "secret" }, new { scope = "ok", content = "policy" } }
+        });
+        var text = GraphRagHarnessExtensions.FormatEvidence(json, ["ok"], 512);
+        Assert.Contains("owner", text);
+        Assert.Contains("policy", text);
+        Assert.DoesNotContain("secret", text);
+        Assert.IsLessThanOrEqualTo(512, text.Length);
+        Assert.EndsWith("</graph-evidence>", text);
+        Assert.AreEqual("", GraphRagHarnessExtensions.FormatEvidence("Error in hybrid search: private data", ["ok"], 512));
+    }
+
+    [TestMethod]
+    public void DecisionModesRequireActualValidCallsAndPreserveDefault()
+    {
+        var config = new FabrCoreConfiguration();
+        config.ModelConfigurations.Add(new() { Name = "default", Provider = "Azure", Uri = "local", Model = "chat" });
+        Assert.Throws<ArgumentException>(() => DecisionEvaluation.Configure(config, "required"));
+        Assert.IsTrue(DecisionEvaluation.Configure(config, "auto").Passed);
+        config.ModelConfigurations.Add(new() { Name = "decision", Provider = "FoundryDecision", Uri = "local", Model = "1.1" });
+        var run = DecisionEvaluation.Configure(config, "required");
+        Assert.AreEqual("decision", run.Alias);
+        Assert.IsFalse(run.Passed);
+        var questions = JsonNode.Parse("""{"m0":{"type":"noul"}}""")!.AsObject();
+        Assert.IsNull(DecisionEvaluation.ReadScores(questions, JsonNode.Parse("""{"answers":{"m0":{"noul":2}}}""")!.AsObject()));
+        var scores = DecisionEvaluation.ReadScores(questions, JsonNode.Parse("""{"answers":{"m0":{"noul":0.55}}}""")!.AsObject());
+        run.Record(questions, 10, 5, 2, null, scores);
+        Assert.AreEqual(1, run.Calls.Single().UncertainRelevanceScores);
+        var saved = JsonSerializer.Deserialize<DecisionEvaluation>(JsonSerializer.Serialize(run))!;
+        Assert.IsTrue(saved.Passed);
+        Assert.AreEqual("relevance", saved.Calls.Single().Task);
+        run.Record(questions, 1, null, null, "InvalidDecisionAnswers");
+        Assert.IsFalse(run.Passed);
+        Assert.IsTrue(DecisionEvaluation.Configure(config, "off").Passed);
+        Assert.AreEqual("default", config.ModelConfigurations.Single().Name);
+        Assert.Throws<ArgumentException>(() => Options.Parse(["harness", "--mode", "document"]));
+    }
+
     [TestMethod]
     public async Task JsonNormalization_PreservesFactsUsageAndOriginalResponse()
     {

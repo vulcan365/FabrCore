@@ -103,7 +103,7 @@ internal static class DecisionScoring
         }
     }
 
-    private static void ReadAnswers(JsonObject result, JsonObject questions, Dictionary<string, DecisionAnswer> scores)
+    internal static void ReadAnswers(JsonObject result, JsonObject questions, Dictionary<string, DecisionAnswer> scores)
     {
         if (result["answers"] is not JsonObject answers || answers.Count != questions.Count)
             throw new InvalidDataException();

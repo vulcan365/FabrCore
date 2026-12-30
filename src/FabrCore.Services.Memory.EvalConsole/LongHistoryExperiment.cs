@@ -26,8 +26,9 @@ internal static class LongHistoryExperiment
         var models = JsonSerializer.Deserialize<FabrCoreConfiguration>(await File.ReadAllTextAsync(
             values.GetValueOrDefault("models", config["Eval:ModelConfigurationPath"] ?? "fabrcore.json"), ct), json)!;
         using var logs = LoggerFactory.Create(b => b.AddSimpleConsole().SetMinimumLevel(LogLevel.Warning));
+        var decisions = DecisionEvaluation.Configure(models, values.GetValueOrDefault("decisions", "auto"));
         var resolver = new LocalModelResolver(models);
-        var clients = new MeasuredClients(new FabrCoreChatClientService(config, logs, resolver));
+        var clients = new MeasuredClients(new FabrCoreChatClientService(config, logs, resolver), decisions);
         var embeddings = new MeasuredEmbeddings(new Embeddings(clients));
         var dimensions = (await embeddings.GetEmbeddings("Memory dimension probe")).Vector.Length;
         embeddings.Drain();
@@ -68,7 +69,7 @@ internal static class LongHistoryExperiment
         var binaryHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(typeof(IAgentMemoryService).Assembly.Location, ct)));
         async Task Save() => await File.WriteAllTextAsync(Path.Combine(directory, "report.json"), JsonSerializer.Serialize(new
         {
-            Version = "long-history-v1", Status = status, Scope = scope, Model = $"{model}:{(await resolver.GetModelConfigurationAsync(model)).Model}",
+            Version = "long-history-v1", Status = status, Decisions = decisions, Scope = scope, Model = $"{model}:{(await resolver.GetModelConfigurationAsync(model)).Model}",
             EmbeddingModel = (await resolver.GetModelConfigurationAsync("embeddings")).Model, MemoryBinaryHash = binaryHash,
             MemoryCount = facts.Count, HeaderScanLimit = 200, SemanticCandidateLimit = 20, RecentCandidateLimit = 20,
             CompactIds = true, MinimalSelection = true, Verification = false, RecentIds = recentIds,
@@ -141,7 +142,7 @@ internal static class LongHistoryExperiment
             }
             status = "complete"; await Save();
             Console.WriteLine(Path.Combine(directory, "report.json"));
-            return allCandidatePassed ? 0 : 2;
+            return allCandidatePassed && decisions.Passed ? 0 : 2;
         }
         catch { status = ct.IsCancellationRequested ? "cancelled" : "failed"; await Save(); throw; }
     }

@@ -1509,8 +1509,8 @@ public sealed class KnowledgeIngestionService : IKnowledgeIngestionService
 
         if (_usePolicyRelations && responseKind is ExtractionResponseKind.Graph or ExtractionResponseKind.Combined)
             prompt = PolicyRelationGuidance.Text + "\n" + (_usePolicyObligations ? PolicyObligation.Guidance + "\n" : "") + prompt;
-        if (_useExtractionRelationGuidance && responseKind is ExtractionResponseKind.Graph or ExtractionResponseKind.Combined)
-            prompt = ExtractionRelationGuidance.Text + "\n" + prompt;
+        else if (responseKind is ExtractionResponseKind.Graph or ExtractionResponseKind.Combined)
+            prompt = (_useExtractionRelationGuidance ? ExtractionRelationGuidance.Text : ExtractionRelationGuidance.Default) + "\n" + prompt;
 
         if (_useExtractionSourceSpans && responseKind is ExtractionResponseKind.Graph or ExtractionResponseKind.Combined)
             prompt = SourceSpanPlan.Guidance + "\n" + prompt;
@@ -1897,8 +1897,9 @@ public sealed class KnowledgeIngestionService : IKnowledgeIngestionService
         var extractionInputTokenBudget = ResolveExtractionInputTokenBudget();
         if (_usePolicyRelations)
             extractionInputTokenBudget = Math.Max(1, extractionInputTokenBudget - EstimateTokenCount(PolicyRelationGuidance.Text) - (_usePolicyObligations ? EstimateTokenCount(PolicyObligation.Guidance) : 0));
-        if (_useExtractionRelationGuidance)
-            extractionInputTokenBudget = Math.Max(1, extractionInputTokenBudget - EstimateTokenCount(ExtractionRelationGuidance.Text));
+        else
+            extractionInputTokenBudget = Math.Max(1, extractionInputTokenBudget - EstimateTokenCount(
+                _useExtractionRelationGuidance ? ExtractionRelationGuidance.Text : ExtractionRelationGuidance.Default));
         if (_useExtractionEvidence)
             extractionInputTokenBudget = Math.Max(1, extractionInputTokenBudget - EstimateTokenCount(RelationshipEvidenceValidator.Guidance));
         if (_useExtractionSourceSpans)
@@ -2023,6 +2024,33 @@ public sealed class KnowledgeIngestionService : IKnowledgeIngestionService
             var resolver = new ExtractionEndpointResolver(allEntities.Keys);
             allRelationships = allRelationships.Select(e => e with
                 { From = resolver.Resolve(e.From), To = resolver.Resolve(e.To) }).ToList();
+        }
+
+        if (useDocumentPlan && !_useExtractionEvidence && !_useExtractionSourceSpans && !_usePolicyRelations &&
+            !_useExtractionRelationGuidance && !IsEmailSource(source.SourceKind))
+        {
+            string[]? sentences = null;
+            var missing = new Dictionary<string, ExtractedEntity>(StringComparer.OrdinalIgnoreCase);
+            foreach (var edge in allRelationships)
+            {
+                var hasFrom = allEntities.ContainsKey(edge.From);
+                if (edge.Confidence < .90 || hasFrom == allEntities.ContainsKey(edge.To)) continue;
+                var name = hasFrom ? edge.To : edge.From;
+                sentences ??= ExtractionRelationGuidance.EvidenceSentences(source.ContentForIngestion);
+                var evidence = ExtractionRelationGuidance.EndpointEvidence(edge.From, edge.To, edge.Type, sentences);
+                if (evidence is null) continue;
+                missing[name] = new(name, "Concept", evidence);
+                if (missing.Count == 8) break;
+            }
+            // A recovered name must not enable unrelated edges that originally lacked an endpoint.
+            if (missing.Count > 0)
+            {
+                allRelationships.RemoveAll(edge =>
+                    (missing.ContainsKey(edge.From) || missing.ContainsKey(edge.To)) &&
+                    (edge.Confidence < .90 || ExtractionRelationGuidance.EndpointEvidence(
+                        edge.From, edge.To, edge.Type, sentences!) is null));
+                foreach (var entry in missing) allEntities.Add(entry.Key, entry.Value);
+            }
         }
 
         if (_useStructuredTaxonomyNames &&
@@ -2202,6 +2230,11 @@ public sealed class KnowledgeIngestionService : IKnowledgeIngestionService
                 existingDomains,
                 existingCategories,
                 extractionInstructions, includeTaxonomy, _useStructuredTaxonomyNames);
+            if (!_usePolicyRelations && !_useExtractionRelationGuidance && !_useExtractionEvidence && !_useExtractionSourceSpans)
+            {
+                var room = (long)ResolveExtractionInputTokenBudget() * 4 - prompt.Length - ExtractionRelationGuidance.Default.Length - 2;
+                if (room > 0) prompt += ExtractionRelationGuidance.Focus(chunks, (int)Math.Min(room, int.MaxValue));
+            }
             var originContext = $"{BuildIngestionOriginContext(documentId, source.SourceKind, batchIndex + 1, totalBatches)}:{orderKey}:Depth{retryDepth}";
             var cacheKey = await CreateExtractionCacheKeyAsync(documentId, prompt,
                 includeTaxonomy ? ExtractionResponseKind.Combined : ExtractionResponseKind.Graph,
@@ -2646,7 +2679,7 @@ public sealed class KnowledgeIngestionService : IKnowledgeIngestionService
         return ExtractionResultCache.Key("extraction-cache-v2", kind.ToString(), _connectionString,
             documentId.ToString(), JsonSerializer.Serialize(_resolvedExtractionModelConfiguration), prompt, context,
             $"{_usePolicyObligations}|{_usePolicyRelations}|{_useStructuredTaxonomyNames}|{_useExtractionJsonSchema}|{_useExtractionEvidence}|{_useExtractionSourceSpans}|{_useExtractionRelationGuidance}|{_extractionDescriptionTargetChars}|{_configuredExtractionMaxOutputTokens}",
-            PolicyObligation.Guidance, PolicyRelationGuidance.Text, ExtractionRelationGuidance.Text, RelationshipEvidenceValidator.Guidance, SourceSpanPlan.Guidance);
+            PolicyObligation.Guidance, PolicyRelationGuidance.Text, ExtractionRelationGuidance.Text, ExtractionRelationGuidance.Default, RelationshipEvidenceValidator.Guidance, SourceSpanPlan.Guidance);
     }
 
     private async Task<(ExtractionResponse? Response, ChatCompletionCallResult? Call)> ClassifyDocumentAsync(

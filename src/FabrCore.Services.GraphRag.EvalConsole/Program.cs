@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using FabrCore.Core;
+using FabrCore.Services;
 using FabrCore.Sdk;
 using FabrCore.Services.GraphRag;
 using FabrCore.Services.GraphRag.Audit;
@@ -19,8 +20,10 @@ static async Task<int> RunAsync(string[] args)
     {
         Console.WriteLine("""
             FabrCore.Services.GraphRag.EvalConsole
-            Commands: init | fetch | run (default) | compare | trace
+            Commands: init | fetch | run (default) | compare | trace | harness
             Options:
+              --decisions auto|off|required  Enable automatic selection, force baseline, or gate on coverage
+              --memory-chars N --graph-chars N  Per-source harness context budgets (minimum 512)
               --mode document|legacy|vector   Pipeline for run (default document)
               --taxonomy-cache off|on        Cache combined/classifier responses with exact context (requires result-cache)
               --embedding-cache off|on       Exact scoped embedding reuse (default off)
@@ -62,8 +65,24 @@ static async Task<int> RunAsync(string[] args)
             .AddJsonFile("appsettings.json", optional: true)
             .AddJsonFile("appsettings.local.json", optional: true)
             .AddEnvironmentVariables().Build();
-        using var logs = LoggerFactory.Create(b => b.AddSimpleConsole(o => o.SingleLine = true).SetMinimumLevel(LogLevel.Warning));
+        using var logs = LoggerFactory.Create(b =>
+        {
+            b.AddSimpleConsole(o => o.SingleLine = true).SetMinimumLevel(LogLevel.Warning);
+            // The fixture selector never reads from SQL. Its store has no connection string by design.
+            if (options.Command == "harness") b.AddFilter("FabrCore.Services.Memory.Services.SqlMemoryStore", LogLevel.Error);
+        });
         var output = Path.GetFullPath(options.Value("output", "artifacts/graphrag-evals"));
+        FabrCoreConfiguration models = new();
+        DecisionEvaluation? decisions = null;
+        if (options.Command is not ("init" or "fetch"))
+        {
+            var modelPath = options.Value("models", config["Eval:ModelConfigurationPath"] ?? "fabrcore.json");
+            models = JsonSerializer.Deserialize<FabrCoreConfiguration>(await File.ReadAllTextAsync(modelPath, cancel.Token),
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new InvalidOperationException("Invalid model configuration.");
+            decisions = DecisionEvaluation.Configure(models, options.Value("decisions", "auto"));
+            if (options.Command == "harness")
+                return await CombinedHarness.RunAsync(options, config, models, decisions, logs, output, cancel.Token);
+        }
         var cache = Path.GetFullPath(options.Value("cache", "artifacts/graphrag-corpus"));
         var manifest = Path.GetFullPath(options.Value("manifest", Path.Combine(AppContext.BaseDirectory, "corpus.json")));
         List<CorpusDocument> corpus = [];
@@ -89,14 +108,11 @@ static async Task<int> RunAsync(string[] args)
         Console.WriteLine("Schema migrations and SQL VECTOR probe passed.");
         if (options.Command == "init") return 0;
 
-        var modelPath = options.Value("models", config["Eval:ModelConfigurationPath"] ?? "fabrcore.json");
-        var models = JsonSerializer.Deserialize<FabrCoreConfiguration>(await File.ReadAllTextAsync(modelPath, cancel.Token),
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new InvalidOperationException("Invalid model configuration.");
         var resolver = new LocalModelResolver(models);
         var clients = new MeasuredChatClientService(new FabrCoreChatClientService(config, logs, resolver),
             captureResponses: true, useJsonObjectResponses: options.Value("response", "prompt") is "json" or "json-guided" or "json-normalized",
             guideJsonObjectResponses: options.Value("response", "prompt") is "json-guided" or "json-normalized",
-            normalizeJsonArrays: options.Value("response", "prompt") == "json-normalized");
+            normalizeJsonArrays: options.Value("response", "prompt") == "json-normalized", decisions: decisions);
         var embeddings = new MeasuredEmbeddings(new Embeddings(clients));
         var warmup = await embeddings.GetEmbeddings("GraphRAG evaluation embedding dimension probe");
         if (warmup.Vector.Length != 1536) throw new InvalidOperationException($"GraphRAG requires 1536 dimensions; provider returned {warmup.Vector.Length}.");
@@ -117,6 +133,7 @@ static async Task<int> RunAsync(string[] args)
             selectedModel?.Name ?? "not-used", selectedModel?.Provider ?? "not-used", selectedModel?.Model ?? "not-used", embeddingModel.Model,
             corpus.Select(d => new SourceInfo(d.Entry.FileName, d.Entry.Url, d.Sha256, d.SourceSha256, d.Content.Length, d.SourceCharacters)).ToList());
         Console.WriteLine($"Report directory: {directory}");
+        report.Decisions = decisions;
         report.TaxonomyNames = options.Value("taxonomy-names", "current");
         report.DocumentConcurrency = options.Number("document-concurrency", 1, 1, 16);
         report.EndpointAliases = options.Value("endpoint-aliases", "off");
@@ -300,7 +317,7 @@ static async Task<int> RunAsync(string[] args)
         report.Completed = true;
         await ReportWriter.WriteAsync(directory, report);
         Console.WriteLine($"Results: {Path.Combine(directory, "report.md")}");
-        return report.Passes.All(p => p.Passed) ? 0 : 2;
+        return decisions!.Passed && report.Passes.All(p => p.Passed) ? 0 : 2;
     }
     catch (OperationCanceledException) { Console.Error.WriteLine("Evaluation canceled; completed checkpoints and scoped data are retained."); return 130; }
     catch (Exception ex) { Console.Error.WriteLine($"Evaluation error ({ex.GetType().Name}): {ex.Message}"); return 1; }

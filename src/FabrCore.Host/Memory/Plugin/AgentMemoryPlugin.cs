@@ -241,7 +241,7 @@ public class AgentMemoryPlugin : IFabrCorePlugin
                  "The memory pool may be shared with other agents when a shared scope is configured. " +
                  "Call this before answering questions that may depend on prior context.")]
     public async Task<string> RecallMemories(
-        [Description("The current query or topic to find relevant memories for")] string query, CancellationToken ct = default)
+        [Description("Topic to search, or copy one memory:<32 hex digits> reference from compacted history for the current primary record. An unavailable reference returns no match.")] string query, CancellationToken ct = default)
     {
         try
         {

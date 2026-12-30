@@ -5,6 +5,15 @@ extraction, and retrieval evaluations. Blazor and a FabrCore web host are not
 required. The app uses the existing GraphRAG services and FabrCore SDK model client
 with a local model-configuration resolver.
 
+## Decision and agent harness evaluations
+
+`harness` runs six questions through a FabrCore harness with both GraphRAG and
+memory. It uses fixed candidates, requires a chat model and needs no SQL or
+embeddings. Set `--memory-chars` and `--graph-chars` independently (default 2048
+each). Use `--decisions off|auto|required` on `harness`, `run` or `compare`.
+The [comparison guide](../../docs/evals/decision-harness.md) explains how to
+check Decision coverage, chat fallback, isolation, quality and model usage.
+
 ## JSON object provider experiments
 
 `--response json` requests provider JSON object mode instead of JSON Schema. It

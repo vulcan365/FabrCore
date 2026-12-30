@@ -72,6 +72,7 @@ internal sealed record EvalPass(string Mode, int Iteration, string Scope)
 internal sealed record EvalReport(string RunId, DateTimeOffset StartedAt, string Server, string Database,
     string ModelAlias, string Provider, string Model, string EmbeddingModel, List<SourceInfo> Corpus)
 {
+    public DecisionEvaluation? Decisions { get; set; }
     public string TaxonomyNames { get; set; } = "current";
     public int DocumentConcurrency { get; set; } = 1;
     public string EndpointAliases { get; set; } = "off";
@@ -109,6 +110,8 @@ internal static class ReportWriter
         File.Move(Path.Combine(directory, "report.json.tmp"), Path.Combine(directory, "report.json"), overwrite: true);
         var text = new StringBuilder($"# GraphRAG evaluation {report.RunId}\n\n");
         text.AppendLine($"Database: `{report.Server}/{report.Database}`. Model: `{report.ModelAlias}` / `{report.Model}`. Embeddings: `{report.EmbeddingModel}`.");
+        if (report.Decisions is { } decisions)
+            text.AppendLine($"Decision mode {decisions.Mode}, deployment {decisions.Deployment ?? "none"}, calls {decisions.Calls.Count}, coverage gate {decisions.Passed}.");
         text.AppendLine($"Taxonomy names: {report.TaxonomyNames}.\n");
         text.AppendLine($"Document concurrency: {report.DocumentConcurrency}. Ingestion seconds measure batch wall time; historical reports without that field use summed document time.\n");
         text.AppendLine($"Explicit endpoint aliases: {report.EndpointAliases}.\n");

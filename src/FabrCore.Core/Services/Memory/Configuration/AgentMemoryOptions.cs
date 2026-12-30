@@ -73,8 +73,8 @@ public class HotIndexOptions
     public int MaxTokens { get; set; } = 3000;
 
     /// <summary>
-    /// Re-inject the hot memory index as a system message after compaction so the agent
-    /// immediately knows what it remembers. Default: true.
+    /// Refresh bounded topic and recall references after memory-aware summarization.
+    /// Has no effect on ordinary chat history. Default: true.
     /// </summary>
     public bool ReInjectAfterCompaction { get; set; } = true;
 }
