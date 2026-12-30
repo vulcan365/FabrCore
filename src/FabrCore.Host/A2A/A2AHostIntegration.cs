@@ -439,9 +439,20 @@ public static class A2AExtensions
                 "A2A: Principal:Strategy 'Claim' requires Authentication:Mode 'JwtBearer'.");
         }
 
+        if (options.Defaults.ProtocolVersion is not (A2AProtocol.Version or A2AProtocol.Version03))
+        {
+            throw new InvalidOperationException("A2A: Defaults:ProtocolVersion must be '1.0' or '0.3'.");
+        }
+
         foreach (var agent in options.Agents)
         {
             var label = agent.Name ?? agent.AgentType ?? agent.AgentHandle ?? "<unnamed>";
+
+            if (!string.IsNullOrWhiteSpace(agent.ProtocolVersion)
+                && agent.ProtocolVersion is not (A2AProtocol.Version or A2AProtocol.Version03))
+            {
+                throw new InvalidOperationException($"A2A: agent '{label}' must set ProtocolVersion to '1.0' or '0.3'.");
+            }
 
             if (!string.IsNullOrWhiteSpace(agent.AgentType) && !string.IsNullOrWhiteSpace(agent.AgentHandle))
             {

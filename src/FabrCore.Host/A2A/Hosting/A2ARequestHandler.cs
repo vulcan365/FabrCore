@@ -236,6 +236,7 @@ internal sealed class A2ARequestHandler
                     displayName = agent.DisplayName,
                     description = agent.Description,
                     source = agent.Source.ToString(),
+                    protocolVersion = agent.ProtocolVersion,
                     agentCard = baseUrl + agent.BasePath + A2ADefaults.WellKnownAgentCardPath,
                     jsonRpc = baseUrl + agent.BasePath,
                     httpJson = new
@@ -287,7 +288,8 @@ internal sealed class A2ARequestHandler
         var card = await _cardFactory.BuildAsync(agent, context.Request, context.RequestAborted);
         context.Response.ContentType = "application/json";
         context.Response.Headers.Vary = "Origin, A2A-Version";
-        await context.Response.WriteAsync(A2AJson.Serialize(A2AV1.Card(card)), context.RequestAborted);
+        await context.Response.WriteAsync(
+            A2AJson.Serialize(agent.ProtocolVersion == A2AProtocol.Version03 ? card : A2AV1.Card(card)), context.RequestAborted);
     }
 
     /// <summary>
@@ -297,13 +299,16 @@ internal sealed class A2ARequestHandler
     private async Task<A2AExposedAgent?> ResolveAsync(HttpContext context, string agentName, bool envelope, bool discovery = false)
     {
         var version = context.Request.Headers["A2A-Version"].ToString();
-        if (version != "1.0" && !(discovery && version.Length == 0))
+        var agent = await _catalog.FindAsync(agentName, context.RequestAborted);
+        var speaks = agent?.ProtocolVersion ?? A2AProtocol.Version;
+        context.Items[SpeaksKey] = speaks;
+        if (!(speaks == A2AProtocol.Version03 ? A2AV03.Accepts(version) : version == A2AProtocol.Version)
+            && !(discovery && version.Length == 0))
         {
             await WriteErrorAsync(context, envelope, null, new A2AJsonRpcError
-                { Code = -32009, Message = "VersionNotSupportedError", Data = new { supportedVersions = new[] { "1.0" } } });
+                { Code = A2AErrors.VersionNotSupported, Message = "VersionNotSupportedError", Data = new { supportedVersions = new[] { speaks } } });
             return null;
         }
-        var agent = await _catalog.FindAsync(agentName, context.RequestAborted);
         if (agent is not null)
         {
             return agent;
@@ -591,13 +596,18 @@ internal sealed class A2ARequestHandler
 
         await foreach (var evt in execution.SubscribeAsync(context.RequestAborted))
         {
-            var result = A2AV1.Result(evt, wrap: true);
+            var result = SpeaksOlder(context) ? evt : A2AV1.Result(evt, wrap: true);
             var payload = envelope ? A2AJsonRpcResponse.Success(id, result) : result;
             await writer.WriteAsync(payload);
         }
     }
 
     // ── Parsing and framing ────────────────────────────────────────────────────────────────
+
+    /// <summary>Holds the version of the agent this request is for, set once its route is resolved.</summary>
+    private static readonly object SpeaksKey = new();
+
+    private static bool SpeaksOlder(HttpContext context) => context.Items[SpeaksKey] is A2AProtocol.Version03;
 
     private readonly record struct ParsedRequest(
         bool Envelope, JsonNode? Id, string Method, JsonElement? Params, bool NativeJsonRpcRoute);
@@ -616,6 +626,7 @@ internal sealed class A2ARequestHandler
             return null;
         }
 
+        var older = SpeaksOlder(context);
         using (document)
         {
             var root = document.RootElement;
@@ -652,7 +663,7 @@ internal sealed class A2ARequestHandler
 
             if (!isEnvelope)
             {
-                return new ParsedRequest(false, null, impliedMethod!, A2AV1.Parameters(root), false);
+                return new ParsedRequest(false, null, impliedMethod!, older ? root.Clone() : A2AV1.Parameters(root), false);
             }
 
             var id = root.TryGetProperty("id", out var idElement)
@@ -674,7 +685,16 @@ internal sealed class A2ARequestHandler
                 ? paramsElement.Clone()
                 : (JsonElement?)null;
 
-            if (parameters is { } p) parameters = A2AV1.Parameters(p);
+            if (older)
+            {
+                if (A2AV03.Method(method) is not { } known)
+                {
+                    await WriteErrorAsync(context, true, id, A2AErrors.MethodNotFoundFor(method));
+                    return null;
+                }
+                method = known;
+            }
+            else if (parameters is { } p) parameters = A2AV1.Parameters(p);
             return new ParsedRequest(true, id, method, parameters, requireEnvelope);
         }
     }
@@ -871,8 +891,9 @@ internal sealed class A2ARequestHandler
 
     private static Task WriteResultAsync(HttpContext context, bool envelope, JsonNode? id, object result, bool wrap = false)
     {
-        context.Response.ContentType = !envelope ? "application/a2a+json" : "application/json";
-        result = A2AV1.Result(result, wrap);
+        var older = SpeaksOlder(context);
+        context.Response.ContentType = envelope || older ? "application/json" : "application/a2a+json";
+        if (!older) result = A2AV1.Result(result, wrap);
         var payload = envelope ? A2AJsonRpcResponse.Success(id, result) : result;
         return context.Response.WriteAsync(A2AJson.Serialize(payload), context.RequestAborted);
     }
@@ -911,7 +932,7 @@ internal sealed class A2ARequestHandler
             type = "https://a2a-protocol.org/errors/" + errorType,
             title = error.Message, status = context.Response.StatusCode,
             detail = error.Data is string text ? text : error.Data is null ? null : A2AJson.Serialize(error.Data),
-            supportedVersions = error.Code == A2AErrors.VersionNotSupported ? new[] { "1.0" } : null,
+            supportedVersions = error.Code == A2AErrors.VersionNotSupported ? new[] { SpeaksOlder(context) ? A2AProtocol.Version03 : A2AProtocol.Version } : null,
         }), context.RequestAborted);
     }
 }

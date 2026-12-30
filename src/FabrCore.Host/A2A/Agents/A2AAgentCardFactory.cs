@@ -49,10 +49,11 @@ internal sealed class A2AAgentCardFactory : IA2AAgentCardFactory
     {
         var baseUrl = ResolveBaseUrl(request);
         var agentUrl = baseUrl + agent.BasePath;
+        var older = agent.ProtocolVersion == A2AProtocol.Version03;
 
         var card = new A2AAgentCard
         {
-            ProtocolVersion = A2AProtocol.Version,
+            ProtocolVersion = older ? A2AV03.CardVersion : A2AProtocol.Version,
             Name = agent.DisplayName,
             Description = agent.Description,
             Version = agent.Version,
@@ -64,11 +65,14 @@ internal sealed class A2AAgentCardFactory : IA2AAgentCardFactory
             // as an additional interface for clients configured against a REST-style URL.
             Url = agentUrl,
             PreferredTransport = A2ATransports.JsonRpc,
-            AdditionalInterfaces = new List<A2AAgentInterface>
-            {
-                new() { Transport = A2ATransports.JsonRpc, Url = agentUrl },
-                new() { Transport = A2ATransports.HttpJson, Url = agentUrl + "/v1" },
-            },
+            // A 0.3 card offers JSON-RPC only: the HTTP+JSON routes here have the 1.0 addresses.
+            AdditionalInterfaces = older
+                ? new List<A2AAgentInterface> { new() { Transport = A2ATransports.JsonRpc, Url = agentUrl } }
+                : new List<A2AAgentInterface>
+                {
+                    new() { Transport = A2ATransports.JsonRpc, Url = agentUrl },
+                    new() { Transport = A2ATransports.HttpJson, Url = agentUrl + "/v1" },
+                },
 
             Capabilities = new A2AAgentCapabilities
             {

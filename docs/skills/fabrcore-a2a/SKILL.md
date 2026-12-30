@@ -354,20 +354,26 @@ and mapping both throws `AmbiguousMatchException` (500 on either).
 8. Test with a prompt only your agent can answer, and open the **activity map** to see whether it
    delegated.
 
+### Copilot Studio needs A2A 0.3
+
+As of December 2026 Copilot Studio refuses every card that offers A2A 1.0, also next to 0.3 ("This agent card uses A2A
+protocol v1, which is not supported yet"). Set `"ProtocolVersion": "0.3"` on the agent under `A2A:Agents`, or in
+`A2A:Defaults` for all of them. The default is `1.0`. An agent speaks exactly one version: publish it twice under two names
+to offer both. With `0.3` the card, method names (`message/send`) and answers are 0.3, and calls without an `A2A-Version`
+header are accepted. Use `A2A:Interop:ResultShape = Message`, the shape that was tried with Copilot Studio.
+
 ### Copilot Studio's wire shape (why no shim is needed)
 
 Copilot Studio is configured with the REST-style `/v1/message:stream` URL but posts **JSON-RPC**
 bodies and reads a **single JSON response** — a mix of the two bindings that a strict A2A server
 rejects. Microsoft's own sample bolts on a middleware shim. FabrCore handles it natively: a
-JSON-RPC envelope on an HTTP+JSON route is answered with a matching JSON-RPC envelope, buffered
-rather than streamed, with the reply as a flat agent `Message`.
+JSON-RPC envelope on an HTTP+JSON route is answered with a matching JSON-RPC envelope. The method decides whether it
+is buffered (`message/send`, which Copilot Studio uses) or streamed (`message/stream`).
 
 | `A2A:Interop` setting | Default | Effect |
 | --- | --- | --- |
 | `AcceptJsonRpcOnHttpRoutes` | `true` | Accept the envelope on `/v1/...` routes |
-| `CollapseStreamForJsonRpcOnHttpRoutes` | `true` | Answer with one buffered response, not SSE |
-| `CompatibilityResultShape` | `Message` | Flat `Message` result; `Task` for the full object |
-| `ResultShape` | `Task` | Result shape on the standard A2A routes |
+| `ResultShape` | `Task` | `Task` for the full object, `Message` for only the reply |
 | `PassMessageMetadataToAgent` | `true` | Copy inbound `metadata` to `Args["A2A:Metadata"]` |
 
 Standard A2A clients are unaffected — strict JSON-RPC on the base path, strict HTTP+JSON under
@@ -550,7 +556,8 @@ general harness conventions.
 | Agent asks a question whose answer is in a form | A form shortcut that runs before the model renders an Adaptive Card the A2A caller cannot see, so the turn dead-ends. Skip such shortcuts on text-only channels and let the model ask in chat |
 | Tooltip and docs disagree on the URL to enter | The tooltip says the base URI, the Learn article says the message endpoint. FabrCore serves the card for both, but **enter the message endpoint** — the card is never read, so Copilot Studio POSTs to whatever you typed, and `/a2a` is `GET`-only |
 | `401` on calls but the card loads | Expected — cards are anonymous, calls are not. Confirm the header name and that the proxy forwards it |
-| Empty responses in a custom client | Set `A2A:Interop:CompatibilityResultShape` to `Message` (the default) rather than `Task` |
+| "This agent card uses A2A protocol v1, which is not supported yet" | Set `ProtocolVersion` to `0.3` on the agent |
+| Empty responses in a custom client | 1.0 wraps the result in `task` or `message`, 0.3 doesn't. Match `ProtocolVersion` to the client, or set `A2A:Interop:ResultShape` to `Message` |
 | Streaming hangs | A buffering proxy. Disable buffering for `/a2a/*`; check the read timeout against `ExecutionTimeout` |
 | Task times out | Raise `A2A:Tasks:ExecutionTimeout`; check agent health at `/fabrcoreapi/agent/health/{handle}` |
 | An agent is missing from `GET /a2a` | With `Discovery:AgentTypes = Described` it needs a `[Description]`; check it is not `[FabrCoreHidden]` and that no `ExcludeAgentTypes` glob catches it |
