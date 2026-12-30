@@ -1,5 +1,6 @@
 #pragma warning disable MAAI001
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using FabrCore.Core;
 using FabrCore.Sdk.Tests.Infrastructure;
 using Microsoft.Agents.AI;
@@ -30,16 +31,85 @@ public sealed class CompactionCorrectnessTests
     ];
 
     private static (CompactionService Service, FabrCoreChatHistoryProvider Provider, FakeAgentHost Host) Setup(
-        FakeChatClient client, int? window = 128000)
+        FakeChatClient client, int? window = 128000, IFabrCoreDecisionClient? decision = null)
     {
         var host = new FakeAgentHost("test:agent");
         host.Threads["main"] = History();
         var service = new FakeChatClientService(client)
         {
+            DecisionClient = decision,
             ModelConfiguration = new()
             { Name = "summary", Provider = "Test", Uri = "http://localhost", Model = "test", ApiKeyAlias = "test", ContextWindowTokens = window, MaxOutputTokens = 1536 }
         };
         return (new CompactionService(service, NullLogger<CompactionService>.Instance), new(host, "main"), host);
+    }
+
+    private sealed class Failure(Exception exception) : IFabrCoreDecisionClient
+    {
+        public Task<JsonObject> DecideAsync(JsonNode state, JsonObject questions, JsonObject? assets = null,
+            CancellationToken cancellationToken = default) => throw exception;
+    }
+
+    [TestMethod]
+    public async Task DecisionOutageKeepsNormalSummaryButSafetyStopsAndCallerCancellationPropagate()
+    {
+        var chat = FakeChatClient.WithTextResponse(Handover);
+        var (service, provider, host) = Setup(chat, decision: new Failure(new HttpRequestException()));
+        Assert.IsTrue((await service.CompactIfNeededAsync(provider, Config, "summary")).WasCompacted);
+        Assert.AreEqual(1, host.HistoryReplacements);
+        Assert.IsFalse(chat.Requests.Single().First().Text.Contains("one short line"));
+
+        var stopped = Setup(chat, decision: new Failure(
+            new FabrCoreRunStoppedException(RunStopReason.TurnBudgetExceeded, "Limit", 1, 1, 1)));
+        await Assert.ThrowsAsync<FabrCoreRunStoppedException>(() =>
+            stopped.Service.CompactIfNeededAsync(stopped.Provider, Config, "summary"));
+        Assert.AreEqual(0, stopped.Host.HistoryReplacements);
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            DecisionScoring.TryAsync(null, NullLogger.Instance, () => new("unused", new()), cts.Token));
+    }
+
+    private sealed class Decision(double probability) : IFabrCoreDecisionClient
+    {
+        public List<string> Questions { get; } = [];
+        public Task<JsonObject> DecideAsync(JsonNode state, JsonObject questions, JsonObject? assets = null,
+            CancellationToken cancellationToken = default)
+        {
+            var key = questions.Single().Key;
+            Questions.Add(key);
+            return Task.FromResult(new JsonObject
+            {
+                ["answers"] = new JsonObject { [key] = new JsonObject { ["noul"] = probability } }
+            });
+        }
+    }
+
+    [TestMethod]
+    [DataRow(128000, .99, true)]
+    [DataRow(128000, .50, false)]
+    [DataRow(4096, .99, true)]
+    [DataRow(4096, .50, false)]
+    public async Task DecisionCanShortenRoutinePromptOrSkipReductionWithoutReplacingGeneration(
+        int window, double probability, bool confident)
+    {
+        var client = FakeChatClient.WithTextResponse(Handover);
+        var decision = new Decision(probability);
+        var (service, provider, host) = Setup(client, window, decision);
+        Assert.IsTrue((await service.CompactIfNeededAsync(provider, Config, "summary")).WasCompacted);
+        Assert.AreEqual(1, host.HistoryReplacements);
+        if (window == 128000)
+        {
+            Assert.AreEqual("routine", decision.Questions.Single());
+            Assert.AreEqual(confident, client.Requests.Single().First().Text.Contains("one short line"));
+        }
+        else
+        {
+            Assert.AreEqual("complete", decision.Questions.Single());
+            Assert.AreEqual(confident, client.Requests.All(r => r.Last().Text.Contains("fragment")));
+        }
+        StringAssert.Contains(host.Threads["main"].Single(m => m.AuthorName == "compaction").ContentsJson, "ABC-427");
     }
 
     [TestMethod]

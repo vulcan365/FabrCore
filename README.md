@@ -217,6 +217,7 @@ have moved into Host, Core, and SDK. See the [package migration table](RELEASE_N
 | Release upgrades | [1.6 / 1.7 / 1.8 to 2.0 skill](docs/skills/fabrcore-releases/SKILL.md) |
 | Agent development | [Agent guide](docs/skills/fabrcore-agent/SKILL.md) · [Internal specialists](docs/skills/fabrcore-agent/references/internal-agent-composition.md) |
 | Harnesses and context management | [Harness guide](docs/skills/fabrcore-harness/SKILL.md) · [Compaction](docs/compaction-correctness.md) |
+| Optional decision model | [GraphRAG, memory and history compaction](docs/decision-model.md) |
 | Hosting and model configuration | [Server guide](docs/skills/fabrcore-server/SKILL.md) · [Orleans configuration](docs/skills/fabrcore-orleans/SKILL.md) |
 | Tools and integrations | [Plugins/tools](docs/skills/fabrcore-plugins-tools/SKILL.md) · [MCP](docs/skills/fabrcore-mcp/SKILL.md) · [A2A](docs/a2a.md) |
 | Connections and remote agents | [Connections, credential protection, and Microsoft integration](docs/connections-and-microsoft-integration.md) · [Shared channel identity and A2A 1.0 migration](docs/channel-agent-identity.md) |

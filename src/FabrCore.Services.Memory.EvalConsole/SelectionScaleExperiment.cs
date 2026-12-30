@@ -95,7 +95,9 @@ internal static class SelectionScaleExperiment
                         var calls = new List<Call>();
                         while (clients.Calls.TryDequeue(out var call)) calls.Add(call);
                         var passed = selected.ToHashSet().SetEquals(question.Expected) && calls.Count >= 1
-                            && calls.Count <= (variant.Verify ? 2 : 1) && calls.All(call => call.Error is null);
+                            && calls.Count(c => c.ResponseSchemaName != "decision") <= (variant.Verify ? 2 : 1)
+                            && calls.Count(c => c.ResponseSchemaName == "decision") <= 4
+                            && calls.All(call => call.Error is null);
                         report.Cases.Add(new(iteration + 1, compact, variant.Verify, question.Id, passed, selected, calls, ordered.Select(h => h.MemoryId).ToArray()));
                         await File.WriteAllTextAsync(reportPath, JsonSerializer.Serialize(report, json), ct);
                         Console.WriteLine($"{iteration + 1}/{(variant.Verify ? "verified" : compact ? "compact" : "control")}/{question.Id}: {(passed ? "PASS" : "FAIL")}");

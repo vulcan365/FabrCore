@@ -119,6 +119,23 @@ public sealed class MemoryLifecycleTests
     }
 
     [TestMethod]
+    public async Task HandoverStyleSamplesLongHistoryButChatStillSeesEveryDetail()
+    {
+        var (_, history) = History(32_000);
+        var memory = Substitute.For<IAgentMemoryService>();
+        memory.ExtractMemoriesAsync(Arg.Any<IList<ChatMessage>>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<MemoryEntry>());
+        memory.GetMemoryIndexAsync(Arg.Any<CancellationToken>()).Returns(new MemoryIndex());
+        var decision = new FakeDecision("""{"routine":{"noul":0.99}}""");
+        var chat = FakeChatClient.WithText("continuation");
+        var service = new MemoryAwareCompactionService(NullLoggerFactory.Instance,
+            new TestChatClientService(chat) { Decision = decision });
+        Assert.IsTrue((await service.CompactAsync(history, Config(), memory, new(), "default")).WasCompacted);
+        Assert.IsTrue(decision.Requests.Single().State.ToJsonString().Length < 4_000);
+        StringAssert.Contains(chat.ReceivedMessages.Single().First().Text, "one short line");
+        Assert.IsTrue(chat.ReceivedMessages.Single().Last().Text.Length > 64_000);
+    }
+
+    [TestMethod]
     public async Task CompactionForcedSplitExtractsAndSkipsSystemMemory()
     {
         var (host, history) = History();
@@ -171,12 +188,12 @@ public sealed class MemoryLifecycleTests
     }
 
     private static CompactionConfig Config(int keepLastN = 2) => new() { Enabled = true, MaxContextTokens = 100, Threshold = 0.5, KeepLastN = keepLastN };
-    private static (IFabrCoreAgentHost Host, FabrCoreChatHistoryProvider History) History()
+    private static (IFabrCoreAgentHost Host, FabrCoreChatHistoryProvider History) History(int length = 1000)
     {
         var host = Substitute.For<IFabrCoreAgentHost>();
         var messages = Enumerable.Range(0, 4).Select(i => new StoredChatMessage {
             Role = i == 0 ? "system" : "user", AuthorName = i == 0 ? "agent-memory" : null,
-            ContentsJson = JsonSerializer.Serialize<List<AIContent>>([new TextContent("source " + new string('x', 1000))], AgentAbstractionsJsonUtilities.DefaultOptions)
+            ContentsJson = JsonSerializer.Serialize<List<AIContent>>([new TextContent("source " + new string('x', length))], AgentAbstractionsJsonUtilities.DefaultOptions)
         }).ToList();
         host.GetThreadMessagesAsync("thread").Returns(messages);
         return (host, new FabrCoreChatHistoryProvider(host, "thread"));

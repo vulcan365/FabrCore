@@ -28,6 +28,22 @@ public sealed class ModelConfigurationResolutionTests
     }
 
     [TestMethod]
+    public async Task OptionalScoringSkipsCredentialsAndStateForChatOnlyAliases()
+    {
+        var resolver = new RecordingResolver();
+        var service = new FabrCoreChatClientService(new ConfigurationBuilder().Build(), NullLoggerFactory.Instance, resolver);
+        var built = false;
+        var result = await DecisionScoring.TryAsync(service, NullLogger.Instance, () =>
+        {
+            built = true;
+            return new("unused", new());
+        }, default);
+        Assert.IsNull(result);
+        Assert.IsFalse(built);
+        Assert.AreEqual(0, resolver.ApiKeyRequests);
+    }
+
+    [TestMethod]
     public async Task DecisionClientResolvesAliasAndSendsNamedQuestionsAndAssets()
     {
         var resolver = new RecordingResolver("FoundryDecision");

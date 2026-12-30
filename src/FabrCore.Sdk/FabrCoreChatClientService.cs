@@ -127,9 +127,35 @@ namespace FabrCore.Sdk
 
         internal async Task<IFabrCoreDecisionClient> GetDecisionClient(string name, HttpClient transport)
         {
-            var model = await GetModelConfiguration(name);
+            var model = DecisionScoring.Aliases.Contains(name)
+                ? await _modelConfigurationResolver.GetModelConfigurationAsync(name)
+                : await GetModelConfiguration(name);
+            return await CreateDecisionClientAsync(model, transport);
+        }
+
+        internal async Task<IFabrCoreDecisionClient?> FindDecisionClientAsync(CancellationToken ct)
+        {
+            if (_modelConfigurationResolver is IDecisionModelResolver resolver)
+            {
+                var configured = await resolver.FindDecisionModelAsync(ct);
+                return configured is null ? null : await CreateDecisionClientAsync(configured, DecisionHttpClient);
+            }
+
+            foreach (var alias in DecisionScoring.Aliases)
+            {
+                ModelConfiguration model;
+                try { model = await _modelConfigurationResolver.GetModelConfigurationAsync(alias, ct); }
+                catch (Exception ex) when (DecisionScoring.IsUnavailable(ex)) { continue; }
+                if (string.Equals(model.Provider, "FoundryDecision", StringComparison.OrdinalIgnoreCase))
+                    return await CreateDecisionClientAsync(model, DecisionHttpClient);
+            }
+            return null;
+        }
+
+        private async Task<IFabrCoreDecisionClient> CreateDecisionClientAsync(ModelConfiguration model, HttpClient transport)
+        {
             if (!model.Provider.Equals("FoundryDecision", StringComparison.OrdinalIgnoreCase))
-                throw new NotSupportedException($"Model '{name}' requires provider FoundryDecision for decision calls.");
+                throw new NotSupportedException($"Model '{model.Name}' requires provider FoundryDecision for decision calls.");
             var endpoint = new Uri(model.Uri.TrimEnd('/') + "/systemone", UriKind.Absolute);
             var key = await GetApiKey(model);
             var credential = key is null ? _credentials.Get(model.ManagedIdentityClientId) : null;

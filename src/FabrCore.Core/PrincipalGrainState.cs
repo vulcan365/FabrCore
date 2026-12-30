@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using Orleans;
 
 namespace FabrCore.Core
@@ -5,35 +6,47 @@ namespace FabrCore.Core
     /// <summary>
     /// Persistent state for PrincipalGrain containing tracked agents and pending messages.
     /// </summary>
+    /// <remarks>
+    /// Grain storage writes JSON, which leaves out internal members unless they are marked. Mark every member that
+    /// must survive a restart with <see cref="DataMemberAttribute"/>.
+    /// </remarks>
+    [DataContract]
     public class PrincipalGrainState
     {
         /// <summary>
         /// Agents created and tracked by this principal, keyed by agent handle.
         /// </summary>
+        [DataMember]
         public Dictionary<string, TrackedAgentInfo> TrackedAgents { get; set; } = new();
 
         /// <summary>
         /// Messages queued while no observers were subscribed.
         /// </summary>
+        [DataMember]
         public List<AgentMessage> PendingMessages { get; set; } = new();
 
         /// <summary>
         /// Timestamp when pending messages were persisted, used for age-based expiry.
         /// </summary>
+        [DataMember]
         public DateTime? PendingMessagesPersisted { get; set; }
 
         /// <summary>
         /// Timestamp of the last modification to the state.
         /// </summary>
+        [DataMember]
         public DateTime LastModified { get; set; } = DateTime.UtcNow;
 
         /// <summary>Bounded provider metadata keyed by a provider-owned namespace.</summary>
+        [DataMember]
         internal Dictionary<string, string> ContextValues { get; set; } = new();
 
         /// <summary>Durable external delivery work, ordered per principal.</summary>
+        [DataMember]
         internal List<PrincipalDeliveryOutboxEntry> DeliveryOutbox { get; set; } = new();
 
         /// <summary>Bounded diagnostic history of permanently failed delivery work.</summary>
+        [DataMember]
         internal List<PrincipalDeliveryDeadLetter> DeliveryDeadLetters { get; set; } = new();
     }
 

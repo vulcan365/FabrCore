@@ -7,8 +7,17 @@ namespace FabrCore.Host.Services;
 /// Resolves model configuration directly from the Host's active configuration store.
 /// </summary>
 internal sealed class ConfigurationStoreModelConfigurationResolver(
-    IFabrCoreConfigurationStore configurationStore) : IFabrCoreModelConfigurationResolver
+    IFabrCoreConfigurationStore configurationStore) : IFabrCoreModelConfigurationResolver, IDecisionModelResolver
 {
+    public async Task<ModelConfiguration?> FindDecisionModelAsync(CancellationToken ct)
+    {
+        var configuration = await configurationStore.GetConfigurationAsync(ct);
+        return DecisionScoring.Aliases.Select(alias => configuration.ModelConfigurations.FirstOrDefault(model =>
+            string.Equals(model.Name, alias, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(model.Provider, "FoundryDecision", StringComparison.OrdinalIgnoreCase)))
+            .FirstOrDefault(model => model is not null);
+    }
+
     public async Task<ModelConfiguration> GetModelConfigurationAsync(
         string name,
         CancellationToken cancellationToken = default)

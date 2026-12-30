@@ -1,5 +1,12 @@
 # Unreleased
 
+## Deliveries to principals survive a restart
+
+- **Conversation endpoints, the delivery outbox and dead letters are now saved.** Grain storage left them out of its JSON, so a
+  restart of the host lost messages that were still waiting, and proactive messages in Teams failed until the person wrote again.
+  Records from before load as they are. What an earlier version lost can't be recovered: each person's endpoint is saved again
+  with their next message.
+
 ## A2A 0.3 for Copilot Studio
 
 - **`ProtocolVersion: "0.3"` on an A2A agent, or in `A2A:Defaults`.** FabrCore 2.0 replaced A2A 0.3 with 1.0, but Copilot Studio

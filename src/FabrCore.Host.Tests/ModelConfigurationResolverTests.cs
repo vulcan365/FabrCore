@@ -15,6 +15,22 @@ namespace FabrCore.Host.Tests;
 public sealed class ModelConfigurationResolverTests
 {
     [TestMethod]
+    [DataRow(null, null, null)]
+    [DataRow("OpenAI", null, null)]
+    [DataRow("OpenAI", "FoundryDecision", "decision")]
+    [DataRow("FoundryDecision", "FoundryDecision", "Decisions")]
+    public async Task OptionalDecisionResolvesOnlyMatchingProvidersInAliasOrder(string? plural, string? singular, string? expected)
+    {
+        var config = CreateConfiguration();
+        foreach (var (alias, provider) in new[] { ("decision", singular), ("Decisions", plural) })
+            if (provider is not null)
+                config.ModelConfigurations.Add(new ModelConfiguration { Name = alias, Provider = provider,
+                    Uri = "https://resource.test/providers/microsoft/v1", Model = "custom-deployment", ApiKeyAlias = "provider" });
+        var resolver = new ConfigurationStoreModelConfigurationResolver(new InMemoryConfigurationStore(config));
+        Assert.AreEqual(expected, (await resolver.FindDecisionModelAsync(default))?.Name);
+    }
+
+    [TestMethod]
     public async Task LocalFileResolver_ReturnsModelAndApiKey()
     {
         var contentRoot = CreateTemporaryContentRoot();

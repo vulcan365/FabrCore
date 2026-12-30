@@ -628,18 +628,21 @@ public class GraphRagDomainPlugin : GraphRagPluginBase
     /// alone is not enough, since two unrelated domains can collide on name
     /// (e.g. "Operations" for steel fab vs. "Operations" for IT).
     /// </summary>
-    internal async Task<List<DomainSummary>> GetDomainsWithDescriptionsAsync()
+    internal Task<List<DomainSummary>> GetDomainsWithDescriptionsAsync(CancellationToken ct) =>
+        GetDomainsWithDescriptionsAsync(ConnectionString, ct);
+
+    internal static async Task<List<DomainSummary>> GetDomainsWithDescriptionsAsync(string connectionString, CancellationToken ct)
     {
-        await using var connection = new SqlConnection(ConnectionString);
-        await connection.OpenAsync();
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(ct);
 
         var schema = GraphRagSchemaInitializer.SchemaName;
         var sql = $"SELECT Name, Description FROM {schema}.KnowledgeDomain ORDER BY Name";
 
         await using var cmd = new SqlCommand(sql, connection);
         var results = new List<DomainSummary>();
-        await using var reader = await cmd.ExecuteReaderAsync();
-        while (await reader.ReadAsync())
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
         {
             results.Add(new DomainSummary(
                 Name: reader.GetString(0),

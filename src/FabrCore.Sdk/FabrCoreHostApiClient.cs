@@ -796,6 +796,8 @@ namespace FabrCore.Sdk
             }
             catch (Exception ex)
             {
+                if (ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound }
+                    && DecisionScoring.Aliases.Contains(name)) throw; // Optional deployment lookup.
                 RecordError(activity, startTime, "GetModelConfig", ex);
                 _logger.LogError(ex, "Failed to get model config: {Name}", name);
                 throw;

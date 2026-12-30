@@ -42,6 +42,14 @@ internal sealed class MeasuredChatClientService(IFabrCoreChatClientService inner
         return result;
     }
 
+    public async Task<IFabrCoreDecisionClient> GetDecisionClient(string name) =>
+        new MeasuredDecisionClient(await inner.GetDecisionClient(name), (ms, input, output, error) =>
+        {
+            (DocumentMeasurements.Current?.ChatCalls ?? _calls).Enqueue(
+                new(name, ms, input, output, null, null, error) { ResponseSchemaName = "decision" });
+            Interlocked.Decrement(ref active);
+        }, Started);
+
     public async Task<IChatClient> GetChatClient(string name, int networkTimeoutSeconds = 100)
     {
         var client = await inner.GetChatClient(name, networkTimeoutSeconds);

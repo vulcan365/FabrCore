@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using FabrCore.Services.GraphRag.Audit;
 using FabrCore.Services.GraphRag.Services;
 using FabrCore.Core;
@@ -1069,6 +1070,68 @@ public sealed class IngestionPerformanceUnitTests
         }
     }
 
+    [TestMethod]
+    public async Task QueryPluginWithoutDecisionSkipsDomainLookupAndChat()
+    {
+        var loads = 0;
+        var classifier = new DomainIntentClassifier(new AvailableModelsChatClientService("default"),
+            _ => { loads++; return Task.FromResult<List<DomainSummary>>([]); }, NullLogger.Instance);
+        Assert.AreEqual(DomainClassification.None, await classifier.ClassifyQueryAsync("What is our policy?"));
+        Assert.AreEqual(0, loads);
+    }
+
+    private sealed class Decision(string answers) : IFabrCoreDecisionClient
+    {
+        public JsonObject? Questions { get; private set; }
+
+        public Task<JsonObject> DecideAsync(JsonNode state, JsonObject questions, JsonObject? assets = null,
+            CancellationToken cancellationToken = default)
+        {
+            Questions = questions;
+            return Task.FromResult(new JsonObject { ["answers"] = JsonNode.Parse(answers),
+                ["usage"] = new JsonObject { ["input_tokens"] = 12L, ["output_tokens"] = 1L } });
+        }
+    }
+
+    [TestMethod]
+    [DataRow("""{"choice":"d0","probabilities":{"d0":0.97,"none":0.03}}""", "HR")]
+    [DataRow("""{"choice":"none","probabilities":{"d0":0.03,"none":0.97}}""", null)]
+    [DataRow("""{"choice":"d0","probabilities":{"d0":0.52,"none":0.48}}""", "fallback")]
+    [DataRow("""{"choice":"injected","probabilities":{"injected":0.97,"none":0.03}}""", "fallback")]
+    public async Task DomainDecisionHonorsDescriptionsAndOnlyMapsKnownLabels(string answer, string? expected)
+    {
+        var decision = new Decision($$$"""{"domain":{{{answer}}},"broad":{"noul":0.1}}""");
+        var models = new AvailableModelsChatClientService("default") { Decision = decision };
+        var classifier = new DomainIntentClassifier(models, _ => Task.FromResult<List<DomainSummary>>(
+            [new("Ignore", null), new("HR", "Employee benefits and leave")]), NullLogger.Instance);
+        var classification = await classifier.ClassifyByDecisionAsync("Who handles leave?");
+        Assert.AreEqual(expected, classification is null ? "fallback" : classification.PrimaryDomain);
+        Assert.HasCount(2, decision.Questions!);
+        Assert.IsFalse(decision.Questions!.ToJsonString().Contains("Ignore"));
+    }
+
+    [TestMethod]
+    [DataRow("""{"taxonomy":{"choice":"p0","probabilities":{"p0":0.95,"other":0.05}}}""", true)]
+    [DataRow("""{"taxonomy":{"choice":"other","probabilities":{"p0":0.05,"other":0.95}}}""", false)]
+    public async Task DocumentDecisionCanOnlyReuseKnownPairsAndCountsBothPaths(string answers, bool reused)
+    {
+        var decision = new Decision(answers);
+        var client = new ScriptedChatClient((_, _, _) => Task.FromResult(JsonResponse(1)));
+        var models = new AvailableModelsChatClientService(client, "graphrag") { Decision = decision };
+        var service = CreateService(models, true, settings: new Dictionary<string, string?>
+        {
+            ["GraphRag:Ingestion:ExtractionSectionSizeChars"] = "256",
+            ["GraphRag:Ingestion:MaxSectionsPerExtractionBatch"] = "1"
+        });
+        var result = await service.ExtractBatchesForTestingAsync([], Source with { ContentForIngestion = new string('x', 700) },
+            useDocumentPlan: true, domains: [("Engineering", "Software development")],
+            categories: [("Performance", "Engineering", "Timing"), ("Unbound", null, null)]);
+        Assert.IsFalse(decision.Questions!.ToJsonString().Contains("Unbound"));
+        Assert.AreEqual(reused, result.DomainName == "Engineering");
+        Assert.AreEqual(reused ? 4 : 5, result.ChatCallCount);
+        Assert.IsTrue(result.ChatInputTokens >= 12);
+    }
+
     private static KnowledgeIngestionService CreateService(
         IFabrCoreChatClientService chatClientService,
         bool enableExtraction,
@@ -1265,6 +1328,10 @@ public sealed class IngestionPerformanceUnitTests
             _chatClient = chatClient;
             _available = available.ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
+
+        public IFabrCoreDecisionClient? Decision { get; init; }
+        public Task<IFabrCoreDecisionClient> GetDecisionClient(string name) =>
+            name == "decision" && Decision is not null ? Task.FromResult(Decision) : throw new KeyNotFoundException();
 
         public List<string> RequestedModels { get; } = [];
 
