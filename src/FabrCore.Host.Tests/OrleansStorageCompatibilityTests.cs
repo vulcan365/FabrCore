@@ -82,6 +82,46 @@ public class OrleansStorageCompatibilityTests
         Assert.AreEqual("pending-1", restored.PendingMessages[0].Id);
     }
 
+    /// <summary>These members are internal, and storage must keep them anyway. Otherwise a restart loses endpoints and undelivered messages.</summary>
+    [TestMethod]
+    public void PrincipalState_KeepsContextOutboxAndDeadLetters()
+    {
+        using var host = CreateHost();
+        var serializer = host.Services.GetRequiredService<IGrainStorageSerializer>();
+        var lease = DateTimeOffset.Parse("2026-06-01T12:00:00.1234567+05:30", System.Globalization.CultureInfo.InvariantCulture);
+        var state = new PrincipalGrainState
+        {
+            ContextValues = { ["m365copilot:proactive:endpoints:v1"] = "{\"date\":\"2026-06-01T12:00:00Z\"}" },
+            DeliveryOutbox =
+            {
+                new() { DeliveryId = "first", Message = new() { Id = "message-1", Message = "ready", DeliveryTarget = new("sms", "phone-1") }, Channel = "sms", EndpointId = "phone-1", LeaseExpiresUtc = lease, AttemptCount = 2, LastError = "busy", WaitingForEndpointRefresh = true },
+                new() { DeliveryId = "second", Channel = "sms" }
+            },
+            DeliveryDeadLetters = { new() { DeliveryId = "third", Message = new() { Id = "message-3" }, Channel = "sms", Reason = "expired" } }
+        };
+
+        var restored = serializer.Deserialize<PrincipalGrainState>(serializer.Serialize(state))!;
+
+        Assert.AreEqual("{\"date\":\"2026-06-01T12:00:00Z\"}", restored.ContextValues["m365copilot:proactive:endpoints:v1"]);
+        CollectionAssert.AreEqual(new[] { "first", "second" }, restored.DeliveryOutbox.Select(d => d.DeliveryId).ToArray());
+        var first = restored.DeliveryOutbox[0];
+        Assert.AreEqual(("message-1", "ready", "phone-1", "phone-1", lease, 2, "busy", true),
+            (first.Message.Id, first.Message.Message, first.Message.DeliveryTarget?.EndpointId, first.EndpointId, first.LeaseExpiresUtc!.Value, first.AttemptCount, first.LastError, first.WaitingForEndpointRefresh));
+        Assert.AreEqual(state.DeliveryOutbox[0].CreatedUtc, first.CreatedUtc);
+        var dead = restored.DeliveryDeadLetters.Single();
+        Assert.AreEqual(("third", "message-3", "expired"), (dead.DeliveryId, dead.Message.Id, dead.Reason));
+    }
+
+    /// <summary>A member that someone adds later without saying that it is saved would be lost silently.</summary>
+    [TestMethod]
+    public void PrincipalState_EveryMemberIsSaved()
+    {
+        using var host = CreateHost();
+        var saved = Newtonsoft.Json.Linq.JObject.Parse(host.Services.GetRequiredService<IGrainStorageSerializer>().Serialize(new PrincipalGrainState { PendingMessagesPersisted = DateTime.UtcNow }).ToString());
+        foreach (var member in typeof(PrincipalGrainState).GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic))
+            Assert.IsTrue(saved.ContainsKey(member.Name), member.Name);
+    }
+
     [TestMethod]
     public void ApplicationDefinedState_RequiresExplicitTypeRegistration()
     {
