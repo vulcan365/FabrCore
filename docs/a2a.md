@@ -2,7 +2,8 @@
 
 The public protocol now targets **A2A 1.0**, specification release **1.0.1**. See
 [shared channel identity and migration](channel-agent-identity.md) for the current wire format,
-delegated Entra authentication, shared agent bindings, and operational limits. A2A 0.3 is not supported.
+delegated Entra authentication, shared agent bindings, and operational limits. An agent can be published as
+**A2A 0.3** instead, which Copilot Studio still needs: see [A2A 0.3 for Copilot Studio](#a2a-03-for-copilot-studio).
 
 FabrCore hosts publish their agents over the open
 [Agent2Agent (A2A) protocol](https://a2a-protocol.org). Any A2A client can discover and call them —
@@ -355,6 +356,7 @@ mapping both throws `AmbiguousMatchException` and answers **500** to every reque
 2. In Copilot Studio open your agent → **Agents** → **Add agent** → **A2A agent**.
 3. For **Endpoint URL** enter the *message* endpoint, not the card:
    `https://agents.contoso.com/a2a/support/message:stream`
+   The agent must be published as [A2A 0.3](#a2a-03-for-copilot-studio), or Copilot Studio refuses its card.
 4. Copilot Studio fetches the card and fills in the name and description. It does this with a
    cross-origin `fetch()` **from the browser**, so the card routes must send
    `Access-Control-Allow-Origin`. FabrCore does by default (`A2A:AgentCardCorsOrigins`, default
@@ -377,6 +379,36 @@ mapping both throws `AmbiguousMatchException` and answers **500** to every reque
 8. Test with a prompt only your agent can answer, so the orchestrator has a reason to delegate. Open
    the **activity map** in the test canvas to see whether it delegated, and to what.
 
+### A2A 0.3 for Copilot Studio
+
+As of December 2026 Copilot Studio refuses every card that offers A2A 1.0, also when the card offers 0.3 next to it:
+"This agent card uses A2A protocol v1, which is not supported yet." So an agent speaks exactly one version:
+
+```json
+"A2A": {
+  "Interop": { "ResultShape": "Message" },
+  "Agents": [
+    { "Name": "support-studio", "Binding": "support", "ProtocolVersion": "0.3" },
+    { "Name": "support", "Binding": "support" }
+  ]
+}
+```
+
+`ProtocolVersion` is `1.0` (the default) or `0.3`. `A2A:Defaults:ProtocolVersion` sets it for every agent that doesn't say it
+itself. To offer both versions, publish the agent twice under two names, as above.
+
+With `0.3`:
+
+- The card has only the 0.3 fields (`protocolVersion`, `url`, `preferredTransport`, `additionalInterfaces`, `security`), and
+  offers JSON-RPC only.
+- The methods are `message/send`, `message/stream`, `tasks/get`, `tasks/cancel` and `tasks/resubscribe`. There is no list of tasks.
+- Answers have the 0.3 shape: no `task` or `message` wrapper, a `kind` on every object, and states such as `completed`.
+- A call without an `A2A-Version` header is accepted, because the specification reads that as 0.3. A call that asks for 1.0 is refused.
+
+Sign-in, principals, task ownership and limits are the same in both versions.
+
+`ResultShape: "Message"` is the shape that was tried with Copilot Studio. It counts for every agent on the host, also the 1.0 ones.
+
 ### The Copilot Studio wire shape
 
 Copilot Studio is configured with the REST-style `/message:stream` URL but posts **JSON-RPC**
@@ -386,7 +418,7 @@ bodies and reads a **single JSON response**:
 {
   "jsonrpc": "2.0",
   "id": "…",
-  "method": "SendMessage",
+  "method": "message/send",
   "params": {
     "message": {
       "contextId": "ee1e68ee-75fc-42bb-83d7-25fd26e559c3",
@@ -402,8 +434,8 @@ bodies and reads a **single JSON response**:
 ```
 
 When enabled, a JSON-RPC envelope on an HTTP+JSON route is answered with a matching JSON-RPC
-envelope. `SendMessage` returns a buffered answer; `SendStreamingMessage` streams. Both use
-the A2A 1.0 task/message wrappers. A connector that still emits 0.3 method names must be upgraded.
+envelope. The method decides: `message/send` (1.0: `SendMessage`) returns a buffered answer and `message/stream`
+(1.0: `SendStreamingMessage`) streams. The answer has the shape of the version the agent is published with.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
@@ -722,8 +754,11 @@ and `/a2a` only answers `GET`.
 **Calls return 401.** The card is anonymous but calls are not. Confirm Copilot Studio is sending
 the header name your config expects, and that the proxy forwards it.
 
-**Responses arrive empty.** Update the client to read A2A 1.0's `result.task` or `result.message`
-payload (or `task` / `message` for REST). A flat 0.3 response reader is incompatible.
+**Responses arrive empty.** A 1.0 client reads `result.task` or `result.message` (or `task` / `message` for REST), a 0.3
+client reads `result` itself. Publish the agent with the `ProtocolVersion` its client speaks.
+
+**"This agent card uses A2A protocol v1, which is not supported yet."** Copilot Studio needs
+[A2A 0.3](#a2a-03-for-copilot-studio).
 
 **Streaming hangs.** A buffering proxy. Disable buffering for `/a2a/*` and confirm the read timeout
 exceeds `ExecutionTimeout`.

@@ -6,11 +6,14 @@ using Microsoft.AspNetCore.Http;
 using FabrCore.Host.Configuration;
 namespace FabrCore.Host.A2A.Protocol;
 
-/// <summary>Protocol-level constants for the A2A version this addon implements.</summary>
+/// <summary>Protocol-level constants for the A2A versions this addon implements.</summary>
 public static class A2AProtocol
 {
     /// <summary>Value written to <see cref="A2AAgentCard.ProtocolVersion"/>.</summary>
     public const string Version = "1.0";
+
+    /// <summary>The older version an agent can be published with, for clients that do not speak 1.0 yet.</summary>
+    public const string Version03 = "0.3";
 
     // JSON-RPC method names.
     public const string MethodMessageSend = "SendMessage";

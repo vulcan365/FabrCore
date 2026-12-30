@@ -80,6 +80,9 @@ public sealed class A2AExposedAgent
     /// <summary>Whether the card advertises streaming.</summary>
     public required bool Streaming { get; init; }
 
+    /// <summary>A2A version the agent speaks, <c>1.0</c> or <c>0.3</c>.</summary>
+    public string ProtocolVersion { get; init; } = Protocol.A2AProtocol.Version;
+
     /// <summary>Agent version reported on the card.</summary>
     public required string Version { get; init; }
 
@@ -368,6 +371,7 @@ internal sealed class A2AAgentCatalog : IA2AAgentCatalog
             InputModes = agent?.InputModes is { Count: > 0 } im ? im : defaults.InputModes,
             OutputModes = agent?.OutputModes is { Count: > 0 } om ? om : defaults.OutputModes,
             Streaming = agent?.Streaming ?? defaults.Streaming,
+            ProtocolVersion = Pick(agent?.ProtocolVersion, defaults.ProtocolVersion),
             Version = Pick(agent?.Version, defaults.Version),
             IconUrl = agent?.IconUrl,
             DocumentationUrl = agent?.DocumentationUrl,

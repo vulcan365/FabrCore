@@ -150,3 +150,10 @@ FabrCore.Host.Api.Controllers.AgentManagementController.Registrations(string! pr
 FabrCore.Host.Services.AgentRegistrationLookup
 static FabrCore.Host.Services.AgentRegistrationLookup.GetRegistrationAsync(Orleans.IClusterClient! cluster, string! principal, string! fullHandle) -> System.Threading.Tasks.Task<System.Guid?>!
 static FabrCore.Host.Services.AgentRegistrationLookup.GetTrackedAsync(Orleans.IClusterClient! cluster, string! principal) -> System.Threading.Tasks.Task<System.Collections.Generic.List<FabrCore.Core.TrackedAgentInfo!>!>!
+const FabrCore.Host.A2A.Protocol.A2AProtocol.Version03 = "0.3" -> string!
+FabrCore.Host.A2A.A2AExposedAgent.ProtocolVersion.get -> string!
+FabrCore.Host.A2A.A2AExposedAgent.ProtocolVersion.init -> void
+FabrCore.Host.Configuration.A2AAgentDefaults.ProtocolVersion.get -> string!
+FabrCore.Host.Configuration.A2AAgentDefaults.ProtocolVersion.set -> void
+FabrCore.Host.Configuration.A2AAgentOptions.ProtocolVersion.get -> string?
+FabrCore.Host.Configuration.A2AAgentOptions.ProtocolVersion.set -> void

@@ -1,5 +1,11 @@
 # Unreleased
 
+## A2A 0.3 for Copilot Studio
+
+- **`ProtocolVersion: "0.3"` on an A2A agent, or in `A2A:Defaults`.** FabrCore 2.0 replaced A2A 0.3 with 1.0, but Copilot Studio
+  still refuses cards that offer 1.0. An agent can now be published as 0.3, with the 0.3 card, method names and answers.
+  The default stays `1.0`, so nothing changes for existing agents. [Setup](docs/a2a.md#a2a-03-for-copilot-studio)
+
 ## Azure models without API keys
 
 - **`Authentication: "ManagedIdentity"`.** Azure and FoundryDecision models can sign in with the host's Azure identity

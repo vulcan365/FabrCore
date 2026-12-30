@@ -200,6 +200,14 @@ public sealed class A2AAgentOptions
 
     /// <summary>Advertise streaming support on the card. Falls back to <c>Defaults:Streaming</c>.</summary>
     public bool? Streaming { get; set; }
+
+    /// <summary>
+    /// A2A version this agent speaks: <c>1.0</c>, or <c>0.3</c> for clients that do not know 1.0
+    /// yet. Copilot Studio refuses every card that offers 1.0, so an agent speaks exactly one
+    /// version. Publish it a second time under another <see cref="Name"/> to offer both.
+    /// Falls back to <c>Defaults:ProtocolVersion</c>.
+    /// </summary>
+    public string? ProtocolVersion { get; set; }
 }
 
 /// <summary>A capability advertised on an agent card.</summary>
@@ -527,6 +535,9 @@ public sealed class A2AAgentDefaults
 
     /// <summary>Advertise streaming support. Default true.</summary>
     public bool Streaming { get; set; } = true;
+
+    /// <summary>A2A version published agents speak, <c>1.0</c> or <c>0.3</c>. Default <c>1.0</c>.</summary>
+    public string ProtocolVersion { get; set; } = A2A.Protocol.A2AProtocol.Version;
 
     /// <summary>Agent version reported on cards. Default <c>1.0.0</c>.</summary>
     public string Version { get; set; } = "1.0.0";
