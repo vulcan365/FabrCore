@@ -30,14 +30,15 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="OpenTelemetry.Api" Version="1.21.0" />
-		<PackageReference Include="Microsoft.Extensions.Http" Version="10.0.15" />
-		<PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.15" />
+		<PackageReference Include="OpenTelemetry.Api" Version="1.22.0" />
+		<PackageReference Include="Microsoft.Extensions.Http" Version="10.0.16" />
+		<PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.16" />
 	</ItemGroup>
 	
 	<ItemGroup>
 		<PackageReference Include="Azure.Identity" Version="1.21.0" />
 		<PackageReference Include="Azure.AI.OpenAI" Version="2.1.0" />
+		<!-- MCP 2.5 and Agents AI 1.29 require Microsoft.Extensions 11.x. -->
 		<PackageReference Include="ModelContextProtocol" Version="2.4.0" />
 		<!-- Keep Agents AI on the OpenAI client version supported by the stable Azure OpenAI package. -->
 		<PackageReference Include="Microsoft.Agents.AI" Version="1.28.0" />

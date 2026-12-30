@@ -1,0 +1,9 @@
+{
+  "scenarioId": "aspire-version-upgrade",
+  "operationId": "c5aa3db0-67eb-440b-9fec-be7bd73e3c8e",
+  "description": "Upgrade existing Aspire projects to a newer Aspire version. Also handles TFM upgrades \u2014 preferred when the solution contains Aspire projects, since the Aspire version drives the required TFM. Triggers for \u0022upgrade Aspire\u0022, \u0022update Aspire version\u0022, \u0022move to latest Aspire\u0022, or any .NET upgrade request on a solution with Aspire artifacts.\n",
+  "startTime": "2026-12-29T13:46:18.0430655Z",
+  "lastUpdateTime": "2026-12-29T13:54:28.28407Z",
+  "properties": {},
+  "folderPath": ""
+}

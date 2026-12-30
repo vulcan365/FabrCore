@@ -94,7 +94,7 @@ them. SDK-only agent libraries have no SQL implementation dependency.
 
 ## Try the sample
 
-Install **PowerShell 7** and the **.NET SDK selected by `global.json`** (10.0.302, with patch roll-forward), then use a fresh checkout:
+Install **PowerShell 7** and the **.NET SDK selected by `global.json`** (10.0.405, with patch roll-forward), then use a fresh checkout:
 
 ```powershell
 git clone https://github.com/vulcan365/FabrCore.git

@@ -18,11 +18,15 @@ foreach (var sql in string.IsNullOrWhiteSpace(connection) ? new[] { false } : ne
             EnvironmentName = "Development", ApplicationName = typeof(FabrCoreHostExtensions).Assembly.GetName().Name
         });
         builder.Configuration.Sources.Clear();
-        builder.Configuration.AddInMemoryCollection();
-        builder.Configuration["FabrCore:AdminAuthentication:ApiKey"] = "package-smoke-admin";
-        builder.Configuration["FabrCore:Host:AllowedWebSocketOrigins:0"] = "http://localhost";
-        if (sql) builder.Configuration["ConnectionStrings:FabrCore"] = connection;
-        builder.Configuration["FabrCore:Database:AutoInitialize"] = (run == 0).ToString();
+        // Keep the settings when host registration inserts sources and rebuilds the providers.
+        var settings = new Dictionary<string, string?>
+        {
+            ["FabrCore:AdminAuthentication:ApiKey"] = "package-smoke-admin",
+            ["FabrCore:Host:AllowedWebSocketOrigins:0"] = "http://localhost",
+            ["FabrCore:Database:AutoInitialize"] = (run == 0).ToString()
+        };
+        if (sql) settings["ConnectionStrings:FabrCore"] = connection;
+        builder.Configuration.AddInMemoryCollection(settings);
         builder.Logging.ClearProviders();
         builder.WebHost.UseTestServer();
         builder.AddFabrCoreServer(new FabrCoreServerOptions { AdditionalAssemblies = [typeof(MyAssistantAgent).Assembly] }
