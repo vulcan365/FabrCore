@@ -108,21 +108,11 @@ public class GraphRagSearchAgent : FabrCoreAgentProxy
         // cannot broaden or narrow its own access.
         var facade = new ScopedKnowledgeFacade(searchService, allowedScopes);
 
-        // Domain classifier stays for soft taxonomy hints. It needs the
-        // domain plugin for the list of existing domain names.
+        // Resolve the generative fallback lazily, only when the decision route cannot classify.
         var domainPlugin = new GraphRagDomainPlugin();
         await domainPlugin.InitializeAsync(config, serviceProvider);
-        try
-        {
-            var chatClientConfigName = config.Models ?? "default";
-            var chatClient = await chatClientService.GetChatClient(chatClientConfigName);
-            facade.SetClassifier(new DomainIntentClassifier(chatClient, domainPlugin, logger));
-            logger.LogInformation("GraphRagSearchAgent initialized DomainIntentClassifier with model '{Model}'", chatClientConfigName);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to initialize DomainIntentClassifier — domain intent classification disabled");
-        }
+        facade.SetClassifier(new DomainIntentClassifier(chatClientService,
+            domainPlugin.GetDomainsWithDescriptionsAsync, logger, config.Models ?? "default"));
 
         var tools = await ResolveConfiguredToolsAsync();
 
@@ -206,7 +196,7 @@ internal sealed class ScopedKnowledgeFacade
                 if (classification.PrimaryDomain is not null && classification.Confidence >= 0.5)
                     domainFilter = classification.PrimaryDomain;
             }
-            catch
+            catch (Exception ex) when (ex is not (FabrCoreRunStoppedException or OperationCanceledException))
             {
                 // Classifier failures are non-fatal.
             }
@@ -241,7 +231,7 @@ internal sealed class ScopedKnowledgeFacade
                 if (classification.PrimaryDomain is not null && classification.Confidence >= 0.5)
                     domainFilter = classification.PrimaryDomain;
             }
-            catch
+            catch (Exception ex) when (ex is not (FabrCoreRunStoppedException or OperationCanceledException))
             {
                 // Classifier failures are non-fatal.
             }

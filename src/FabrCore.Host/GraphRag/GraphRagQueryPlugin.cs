@@ -29,13 +29,7 @@ public class GraphRagQueryPlugin : GraphRagPluginBase
     private IReadOnlyList<string>? _allowedScopes;
     private DomainIntentClassifier? _classifier;
 
-    /// <summary>
-    /// Sets the domain intent classifier for automatic query-time domain
-    /// detection. Called by the search agent during initialization.
-    /// </summary>
-    internal void SetClassifier(DomainIntentClassifier classifier) => _classifier = classifier;
-
-    public override Task InitializeAsync(AgentConfiguration config, IServiceProvider serviceProvider)
+    public override async Task InitializeAsync(AgentConfiguration config, IServiceProvider serviceProvider)
     {
         _searchService = serviceProvider.GetRequiredService<IKnowledgeSearchService>();
 
@@ -52,7 +46,12 @@ public class GraphRagQueryPlugin : GraphRagPluginBase
                 _allowedScopes = null;
         }
 
-        return base.InitializeAsync(config, serviceProvider);
+        await base.InitializeAsync(config, serviceProvider);
+        // This plugin historically did no chat classification. Keep that behavior when
+        // decisions are unavailable, and defer even the SQL lookup until an alias resolves.
+        if (serviceProvider.GetService<IFabrCoreChatClientService>() is { } clients)
+            _classifier = new DomainIntentClassifier(clients,
+                ct => GraphRagDomainPlugin.GetDomainsWithDescriptionsAsync(ConnectionString, ct), Logger);
     }
 
     private IReadOnlyList<string> GetAllowedScopes()
@@ -85,7 +84,7 @@ public class GraphRagQueryPlugin : GraphRagPluginBase
                 if (classification.PrimaryDomain is not null && classification.Confidence >= 0.5)
                     domainFilter = classification.PrimaryDomain;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not (FabrCoreRunStoppedException or OperationCanceledException))
             {
                 Logger.LogDebug(ex, "Domain intent classification failed — continuing without domain filter");
             }
@@ -121,7 +120,7 @@ public class GraphRagQueryPlugin : GraphRagPluginBase
                 if (classification.PrimaryDomain is not null && classification.Confidence >= 0.5)
                     domainFilter = classification.PrimaryDomain;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not (FabrCoreRunStoppedException or OperationCanceledException))
             {
                 Logger.LogDebug(ex, "Domain intent classification failed — continuing without domain filter");
             }

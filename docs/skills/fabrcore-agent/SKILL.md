@@ -48,6 +48,8 @@ Build agents by extending `FabrCoreAgentProxy` — the base class that connects 
 
 ## Call a Foundry Decision deployment
 
+GraphRAG, agent memory and history compaction automatically use a `FoundryDecision` alias named `decisions` or `decision`, in that order. See [automatic routing and evaluation](../../decision-model.md) for the data sent, confidence thresholds and fallbacks. Direct calls use the exact alias you supply.
+
 In Insights, open the cluster's Foundry deployments, select **Use in cluster**, enter `decision`, review and apply. Once the host has loaded that configuration, a `FabrCoreAgentProxy` can evaluate a question with the named deployment:
 
 ```csharp

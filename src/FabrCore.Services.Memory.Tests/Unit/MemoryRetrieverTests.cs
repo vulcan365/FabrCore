@@ -217,6 +217,77 @@ public sealed class MemoryRetrieverTests
         }), "[Snapshot:");
     }
 
+    private sealed class LargeManifestDecision(bool incomplete) : IFabrCoreDecisionClient
+    {
+        public int Calls;
+        public Task<System.Text.Json.Nodes.JsonObject> DecideAsync(System.Text.Json.Nodes.JsonNode state,
+            System.Text.Json.Nodes.JsonObject questions, System.Text.Json.Nodes.JsonObject? assets = null,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref Calls);
+            var answers = new System.Text.Json.Nodes.JsonObject();
+            foreach (var item in questions)
+                if (!incomplete || item.Key != "m100")
+                    answers[item.Key] = new System.Text.Json.Nodes.JsonObject { ["noul"] = item.Key == "m199" ? .99 : .01 };
+            return Task.FromResult(new System.Text.Json.Nodes.JsonObject { ["answers"] = answers });
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task LargeManifestUsesBoundedBatchesOrFallsBackAsAWhole(bool incomplete)
+    {
+        var headers = Headers(200);
+        var decision = new LargeManifestDecision(incomplete);
+        var chat = FakeChatClient.WithText("""{"selected_memories":["0"]}""");
+        using var services = new ServiceCollection().AddSingleton<IFabrCoreChatClientService>(
+            new TestChatClientService(chat) { Decision = decision }).BuildServiceProvider();
+        var options = new AgentMemoryOptions();
+        options.Retrieval.UseCompactSelectionIds = true;
+        var retriever = new MemoryRetriever(Substitute.For<IMemoryStore>(), options, services, NullLoggerFactory.Instance);
+        var result = await retriever.SelectRelevantMemoriesAsync("test", headers, 1);
+        Assert.AreEqual(headers[incomplete ? 0 : 199].MemoryId, result.Single());
+        Assert.AreEqual(4, decision.Calls);
+        Assert.AreEqual(incomplete ? 1 : 0, chat.CallCount);
+    }
+
+    [TestMethod]
+    public async Task DecisionRanksOnlyEligibleMemoriesInOneCall()
+    {
+        var headers = Headers(4);
+        var decision = new FakeDecision("""{"m2":{"noul":0.99},"m1":{"noul":0.05},"m0":{"noul":0.89}}""");
+        var chat = FakeChatClient.WithText("unused");
+        using var services = new ServiceCollection().AddSingleton<IFabrCoreChatClientService>(
+            new TestChatClientService(chat) { Decision = decision }).BuildServiceProvider();
+        var retriever = new MemoryRetriever(Substitute.For<IMemoryStore>(), new(), services, NullLoggerFactory.Instance);
+        var selected = await retriever.SelectRelevantMemoriesAsync("test", headers, 2, new HashSet<Guid> { headers[0].MemoryId });
+        CollectionAssert.AreEqual(new[] { headers[3].MemoryId, headers[1].MemoryId }, selected.ToArray());
+        var request = decision.Requests.Single();
+        Assert.HasCount(3, request.Questions);
+        Assert.IsFalse(request.State.ToJsonString().Contains("memory 0"));
+        Assert.AreEqual(0, chat.CallCount);
+    }
+
+    [TestMethod]
+    [DataRow("""{"m0":{"noul":0.5}}""")]
+    [DataRow("""{"m0":{"noul":1.2}}""")]
+    [DataRow("""{"m0":{"noul":"0.95"}}""")]
+    [DataRow("""{"wrong":{"noul":0.99}}""")]
+    [DataRow("{}")]
+    public async Task UncertainOrInvalidDecisionUsesChat(string answers)
+    {
+        var headers = Headers(1);
+        var chat = FakeChatClient.WithText("""{"selected_memories":["0"]}""");
+        using var services = new ServiceCollection().AddSingleton<IFabrCoreChatClientService>(
+            new TestChatClientService(chat) { Decision = new FakeDecision(answers) }).BuildServiceProvider();
+        var options = new AgentMemoryOptions();
+        options.Retrieval.UseCompactSelectionIds = true;
+        var retriever = new MemoryRetriever(Substitute.For<IMemoryStore>(), options, services, NullLoggerFactory.Instance);
+        Assert.AreEqual(headers[0].MemoryId, (await retriever.SelectRelevantMemoriesAsync("test", headers, 1)).Single());
+        Assert.AreEqual(1, chat.CallCount);
+    }
+
     private static MemoryRetriever CreateRetriever(
         IMemoryStore store,
         FakeChatClient? client = null,

@@ -12,6 +12,24 @@ namespace FabrCore.Services.Memory.Tests.Unit;
 public sealed class RetrievalPlannerTests
 {
     [TestMethod]
+    public async Task DecisionPlansOnlyAfterInconclusiveHeuristics()
+    {
+        var decision = new FakeDecision("""{"tier":{"choice":"deep","probabilities":{"hot_only":0.01,"standard":0.04,"deep":0.95}}}""");
+        var chat = FakeChatClient.WithText("unused");
+        using var services = new ServiceCollection().AddSingleton<IFabrCoreChatClientService>(
+            new TestChatClientService(chat) { Decision = decision }).BuildServiceProvider();
+        var options = new AgentMemoryOptions();
+        options.Retrieval.PlannerEnabled = true;
+        var planner = new RetrievalPlanner(options, services, NullLoggerFactory.Instance);
+        await planner.CreatePlanAsync("hi", new());
+        Assert.IsEmpty(decision.Requests);
+        var plan = await planner.CreatePlanAsync("Which migrations affected inventory?", new());
+        Assert.IsTrue(plan.Steps.Contains(RetrievalStep.ArchiveSearch));
+        Assert.AreEqual("choice", decision.Requests.Single().Questions["tier"]!["type"]!.ToString());
+        Assert.AreEqual(0, chat.CallCount);
+    }
+
+    [TestMethod]
     public async Task CreatePlan_PlannerDisabledUsesStandardPipeline()
     {
         var plan = await CreatePlanner(new AgentMemoryOptions())

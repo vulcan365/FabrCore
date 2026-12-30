@@ -296,6 +296,8 @@ public class MemoryAwareCompactionService
             Be precise. Preserve exact identifiers. Omit pleasantries and redundant context.
             """;
 
+        systemPrompt += await CompactionService.HandoverStyleAsync(formattedMessages, _chatClientService, _logger, ct);
+
         var userPrompt = $"""
             Produce the handover summary for this conversation:
 

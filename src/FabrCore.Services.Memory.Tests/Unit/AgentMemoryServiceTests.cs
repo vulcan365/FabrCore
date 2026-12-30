@@ -681,6 +681,22 @@ public sealed class AgentMemoryServiceTests
         Assert.AreEqual(active.Id, result.WarmMemories[0].Id);
     }
 
+    [TestMethod]
+    public async Task TransientConversationSkipsExtractionAfterFilteringInjectedContext()
+    {
+        var decision = new FakeDecision("""{"durable":{"noul":0.01}}""");
+        var chat = FakeChatClient.WithText("unused");
+        using var services = new ServiceCollection().AddSingleton<IFabrCoreChatClientService>(
+            new TestChatClientService(chat) { Decision = decision }).BuildServiceProvider();
+        var f = new ServiceFixture(services: services);
+        Assert.IsEmpty(await f.Service.ExtractMemoriesAsync([
+            new ChatMessage(ChatRole.User, "Thanks so much!"),
+            new ChatMessage(ChatRole.Assistant, "private recall") { AuthorName = "agent-memory" }
+        ]));
+        Assert.IsFalse(decision.Requests.Single().State.ToJsonString().Contains("private recall"));
+        Assert.AreEqual(0, chat.CallCount);
+    }
+
     private sealed class ServiceFixture
     {
         public ServiceFixture(

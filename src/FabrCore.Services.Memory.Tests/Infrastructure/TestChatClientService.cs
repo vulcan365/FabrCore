@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Azure.AI.OpenAI;
 using FabrCore.Core;
 using FabrCore.Sdk;
@@ -11,6 +12,10 @@ internal sealed class TestChatClientService : IFabrCoreChatClientService
 {
     private readonly IChatClient? _mockClient;
     private readonly FabrCoreConfiguration? _liveConfig;
+
+    public IFabrCoreDecisionClient? Decision { get; init; }
+    public Task<IFabrCoreDecisionClient> GetDecisionClient(string name) =>
+        name == "decisions" && Decision is not null ? Task.FromResult(Decision) : throw new NotSupportedException();
 
     public TestChatClientService(IChatClient mockClient)
     {
@@ -95,4 +100,15 @@ internal sealed class TestChatClientService : IFabrCoreChatClientService
         _liveConfig?.ApiKeys.FirstOrDefault(k =>
             k.Alias.Equals(alias, StringComparison.OrdinalIgnoreCase))?.Value
         ?? throw new InvalidOperationException($"API key alias '{alias}' was not found.");
+}
+
+internal sealed class FakeDecision(string answers) : IFabrCoreDecisionClient
+{
+    public List<(JsonNode State, JsonObject Questions)> Requests { get; } = [];
+    public Task<JsonObject> DecideAsync(JsonNode state, JsonObject questions, JsonObject? assets = null,
+        CancellationToken cancellationToken = default)
+    {
+        Requests.Add((state, questions));
+        return Task.FromResult(new JsonObject { ["answers"] = JsonNode.Parse(answers) });
+    }
 }

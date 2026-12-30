@@ -15,6 +15,10 @@ internal sealed record Call(string Model, long Ms, long? InputTokens, long? Outp
 internal sealed class MeasuredClients(IFabrCoreChatClientService inner) : IFabrCoreChatClientService
 {
     public ConcurrentQueue<Call> Calls { get; } = new();
+    public async Task<IFabrCoreDecisionClient> GetDecisionClient(string name) =>
+        new MeasuredDecisionClient(await inner.GetDecisionClient(name), (ms, input, output, error) =>
+            Calls.Enqueue(new(name, ms, input, output, error, null) { ResponseSchemaName = "decision" }));
+
     public async Task<IChatClient> GetChatClient(string name, int networkTimeoutSeconds = 100)
         => new Client(await inner.GetChatClient(name, networkTimeoutSeconds), name, Calls);
     public Task<ModelConfiguration> GetModelConfigurationAsync(string name) => inner.GetModelConfigurationAsync(name);

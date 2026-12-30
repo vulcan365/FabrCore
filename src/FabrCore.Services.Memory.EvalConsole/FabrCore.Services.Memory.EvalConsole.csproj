@@ -7,6 +7,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Eval/MeasuredDecisionClient.cs" Link="MeasuredDecisionClient.cs" />
     <InternalsVisibleTo Include="FabrCore.Services.Memory.Tests" />
     <ProjectReference Include="../FabrCore.Host/FabrCore.Host.csproj" />
     <None Update="appsettings*.json" CopyToOutputDirectory="PreserveNewest" />
