@@ -7,6 +7,25 @@ namespace FabrCore.Services.GraphRag.Tests.Unit;
 public sealed class ExtractionEndpointResolverTests
 {
     [TestMethod]
+    public void EvidenceMustContainBothWholeEndpointsAndAnAffirmativePredicate()
+    {
+        const string statement = "Delta packets must be encoded using Atlas.";
+        var lines = ExtractionRelationGuidance.EvidenceSentences(statement);
+        Assert.AreEqual(statement, ExtractionRelationGuidance.EndpointEvidence("Delta packets", "Atlas", "USES", lines));
+        Assert.IsNull(ExtractionRelationGuidance.EndpointEvidence("Atlas", "Delta packets", "USES", lines));
+        Assert.IsNull(ExtractionRelationGuidance.EndpointEvidence("Delta packets", "Atla", "USES", lines));
+        Assert.IsNull(ExtractionRelationGuidance.EndpointEvidence("Delta packets", "Atlas", "ESTABLISHES", lines));
+        const string denied = "Delta packets must not be encoded using Atlas.";
+        Assert.IsNull(ExtractionRelationGuidance.EndpointEvidence("Delta packets", "Atlas", "USES", [denied]));
+        Assert.IsEmpty(ExtractionRelationGuidance.Focus([denied], 1024));
+        Assert.IsEmpty(ExtractionRelationGuidance.Focus([statement], 100));
+        var focus = ExtractionRelationGuidance.Focus([statement, " " + statement], 512);
+        Assert.Contains(statement, focus);
+        Assert.AreEqual(focus.IndexOf(statement), focus.LastIndexOf(statement));
+        Assert.IsLessThanOrEqualTo(512, focus.Length);
+    }
+
+    [TestMethod]
     public void ResolvesOnlyExplicitUnambiguousInitialisms()
     {
         var resolver = new ExtractionEndpointResolver(["Internet Assigned Numbers Authority (IANA)",

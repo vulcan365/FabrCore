@@ -217,7 +217,7 @@ public sealed class MemoryRetrieverTests
         }), "[Snapshot:");
     }
 
-    private sealed class LargeManifestDecision(bool incomplete) : IFabrCoreDecisionClient
+    private sealed class LargeManifestDecision(bool incomplete, double extraScore = .01) : IFabrCoreDecisionClient
     {
         public int Calls;
         public Task<System.Text.Json.Nodes.JsonObject> DecideAsync(System.Text.Json.Nodes.JsonNode state,
@@ -228,7 +228,7 @@ public sealed class MemoryRetrieverTests
             var answers = new System.Text.Json.Nodes.JsonObject();
             foreach (var item in questions)
                 if (!incomplete || item.Key != "m100")
-                    answers[item.Key] = new System.Text.Json.Nodes.JsonObject { ["noul"] = item.Key == "m199" ? .99 : .01 };
+                    answers[item.Key] = new System.Text.Json.Nodes.JsonObject { ["noul"] = item.Key == "m199" ? .99 : item.Key == "m2" ? extraScore : .01 };
             return Task.FromResult(new System.Text.Json.Nodes.JsonObject { ["answers"] = answers });
         }
     }
@@ -250,6 +250,28 @@ public sealed class MemoryRetrieverTests
         Assert.AreEqual(headers[incomplete ? 0 : 199].MemoryId, result.Single());
         Assert.AreEqual(4, decision.Calls);
         Assert.AreEqual(incomplete ? 1 : 0, chat.CallCount);
+    }
+
+    [TestMethod]
+    [DataRow(.99)]
+    [DataRow(.45)]
+    public async Task LargeManifestReconcilesOnlyPlausibleCandidatesBeforeLimiting(double score)
+    {
+        var headers = Headers(200);
+        var decision = new LargeManifestDecision(false, score);
+        var chat = FakeChatClient.WithText("""{"selected_memories":["1"]}""");
+        using var services = new ServiceCollection().AddSingleton<IFabrCoreChatClientService>(
+            new TestChatClientService(chat) { Decision = decision }).BuildServiceProvider();
+        var options = new AgentMemoryOptions();
+        options.Retrieval.UseCompactSelectionIds = true;
+        var retriever = new MemoryRetriever(Substitute.For<IMemoryStore>(), options, services, NullLoggerFactory.Instance);
+        var result = await retriever.SelectRelevantMemoriesAsync("compare", headers, 1);
+        Assert.AreEqual(headers[199].MemoryId, result.Single());
+        Assert.AreEqual(4, decision.Calls);
+        var text = chat.ReceivedMessages.Single().Last().Text;
+        Assert.Contains("description 199", text);
+        Assert.Contains("memory 2 ", text);
+        Assert.DoesNotContain("description 101", text);
     }
 
     [TestMethod]

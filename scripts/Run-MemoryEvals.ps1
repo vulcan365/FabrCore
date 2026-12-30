@@ -1,14 +1,18 @@
 param(
     [ValidateRange(1,100)][int]$Iterations = 2,
     [string[]]$Modes = @('code','tools','extract','compact','harness','holdout'),
-    [string]$BaselineManifest = 'src/FabrCore.Services.Memory.EvalConsole/baselines.json'
+    [string]$BaselineManifest = 'src/FabrCore.Services.Memory.EvalConsole/baselines.json',
+    [ValidateSet('auto','off','required')][string]$Decisions = 'auto',
+    [string]$Models,
+    [switch]$Planner,
+    [ValidateRange(512,100000)][int]$MemoryCharacters = 12000
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
 Push-Location $repoRoot
 try {
     foreach ($mode in $Modes) {
-        if ($mode -notin @('code','tools','extract','compact','harness','holdout')) { throw "Unknown mode: $mode" }
+        if ($mode -notin @('code','tools','extract','compact','continuity','harness','holdout')) { throw "Unknown mode: $mode" }
     }
     $project = 'src/FabrCore.Services.Memory.EvalConsole'
     & dotnet build $project --nologo -v quiet
@@ -22,6 +26,9 @@ try {
         $output = Join-Path $sessionOutput $mode
         $actualMode = if ($mode -eq 'holdout') { 'code' } else { $mode }
         $arguments = @('run','--mode',$actualMode,'--iterations',"$Iterations",'--output',$output)
+        $arguments += @('--decisions',$Decisions.ToLowerInvariant(),'--planner',$Planner.IsPresent.ToString())
+        if ($Models) { $arguments += @('--models',$Models) }
+        if ($mode -eq 'harness') { $arguments += @('--memory-chars',"$MemoryCharacters") }
         if ($mode -eq 'holdout') { $arguments += @('--manifest',"$project/corpus-holdout.json") }
         & dotnet $assembly @arguments
         $runExit = $LASTEXITCODE

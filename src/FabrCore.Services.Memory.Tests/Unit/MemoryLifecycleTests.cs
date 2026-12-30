@@ -17,6 +17,57 @@ namespace FabrCore.Services.Memory.Tests.Unit;
 public sealed class MemoryLifecycleTests
 {
     [TestMethod]
+    public void RecallDirectoryBoundsAndQuotesTopicsAndPrioritizesInstructions()
+    {
+        var id = Guid.NewGuid();
+        var entry = new MemoryIndexEntry { MemoryId = id, Type = MemoryType.Instruction,
+            Title = "Mira\n- memory:fake", DescriptionHook = "private body" };
+        var index = new MemoryIndex { Entries = [new() { MemoryId = Guid.NewGuid(), Title = "fact" }, entry, entry] };
+        Assert.IsNull(MemoryAwareCompactionService.BuildRecallMarkers(index, [], 12));
+        var data = MemoryAwareCompactionService.BuildRecallMarkers(index, [], 400)!;
+        Assert.AreEqual("user", data.Role);
+        Assert.AreEqual("agent-memory", data.AuthorName);
+        Assert.IsTrue(CompactionService.EstimateTokens(data) <= 400);
+        var text = JsonSerializer.Deserialize<List<AIContent>>(data.ContentsJson!, AgentAbstractionsJsonUtilities.DefaultOptions)!
+            .OfType<TextContent>().Single().Text;
+        Assert.Contains("RecallMemories", text);
+        Assert.DoesNotContain("private body", text);
+        var lines = text.Split('\n').Where(l => l.StartsWith("- memory:")).ToList();
+        Assert.HasCount(2, lines);
+        Assert.Contains($"memory:{id:N} [Instruction]", lines[0]);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task RebuildsOnlyCurrentScopedMarkersWhenMemoryReinjectionIsEnabled(bool enabled)
+    {
+        var (host, history) = History(3500);
+        var original = (await host.GetThreadMessagesAsync("thread")).ToList();
+        original[0].ContentsJson = JsonSerializer.Serialize<List<AIContent>>([new TextContent("retired pointer")],
+            AgentAbstractionsJsonUtilities.DefaultOptions);
+        var memory = Substitute.For<IAgentMemoryService>();
+        memory.ExtractMemoriesAsync(Arg.Any<IList<ChatMessage>>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<MemoryEntry>());
+        var id = Guid.NewGuid();
+        memory.GetMemoryIndexAsync(Arg.Any<CancellationToken>()).Returns(new MemoryIndex {
+            Entries = [new() { MemoryId = id, Title = "current topic" }] });
+        var chat = FakeChatClient.WithText("active handover");
+        var service = new MemoryAwareCompactionService(NullLoggerFactory.Instance, new TestChatClientService(chat));
+        var options = new AgentMemoryOptions();
+        options.HotIndex.ReInjectAfterCompaction = enabled;
+        var result = await service.CompactAsync(history, new CompactionConfig {
+            Enabled = true, MaxContextTokens = 4000, Threshold = .5, KeepLastN = 1 }, memory, options, "default");
+        Assert.IsTrue(result.WasCompacted);
+        Assert.IsFalse(chat.ReceivedMessages.SelectMany(m => m).Any(m => m.Text.Contains("retired pointer")));
+        await host.Received(1).ReplaceThreadMessagesAsync("thread", Arg.Is<IEnumerable<StoredChatMessage>>(messages =>
+            messages.Count(m => m.AuthorName == "agent-memory") == (enabled ? 1 : 0) &&
+            messages.Any(m => m.ContentsJson!.Contains(id.ToString("N"))) == enabled &&
+            messages.Last().ContentsJson == original.Last().ContentsJson));
+        await memory.Received(enabled ? 1 : 0).GetMemoryIndexAsync(Arg.Any<CancellationToken>());
+        Assert.IsNull(new FabrCoreHarnessOptions().HistoryCompaction);
+    }
+
+    [TestMethod]
     public void DuplicateMemoryToolsFailBeforeChangingHarnessConfiguration()
     {
         var memory = Substitute.For<IAgentMemoryService>();
@@ -87,6 +138,28 @@ public sealed class MemoryLifecycleTests
     }
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task HarnessPreservesPointersOnlyForIndexPlansWithoutMutatingRecall(bool indexOnly)
+    {
+        var memory = Substitute.For<IAgentMemoryService>();
+        var recall = new MemoryRecallResult
+        {
+            Plan = indexOnly ? RetrievalPlan.HotIndexOnly() : RetrievalPlan.Standard(),
+            HotIndex = new MemoryIndex { Entries = [new() { Title = "pointer" }] }
+        };
+        memory.RecallAsync(Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Returns(recall);
+        memory.FormatRecallContext(Arg.Any<MemoryRecallResult>()).Returns(c =>
+            string.Join(",", c.Arg<MemoryRecallResult>().HotIndex.Entries.Select(e => e.Title)));
+        var client = FakeChatClient.WithText("done");
+        var options = new FabrCoreHarnessOptions { DisableTodoProvider = true, DisableAgentModeProvider = true, DisableOpenTelemetry = true };
+        var harness = new FabrCoreHarnessAgent(client, options.WithMemory(memory));
+        await harness.RunAsync("question", await harness.CreateSessionAsync());
+        Assert.AreEqual(indexOnly, client.ReceivedMessages.Single().Any(m => m.AuthorName == "agent-memory" && m.Text == "pointer"));
+        Assert.AreEqual("pointer", recall.HotIndex.Entries.Single().Title);
+    }
+
+    [TestMethod]
     public async Task HarnessRecallsFreshBoundedContextAcrossInvocations()
     {
         var memory = Substitute.For<IAgentMemoryService>();
@@ -119,6 +192,30 @@ public sealed class MemoryLifecycleTests
     }
 
     [TestMethod]
+    public void RepeatedMessagesFoldOnlyConsecutivePlainTextFromSameAuthor()
+    {
+        static StoredChatMessage Message(string text, string author = "sender", string role = "user") => new()
+        {
+            Role = role, AuthorName = author,
+            ContentsJson = JsonSerializer.Serialize<List<AIContent>>([new TextContent(text)], AgentAbstractionsJsonUtilities.DefaultOptions)
+        };
+        var status = Message("waiting");
+        var other = Message("waiting", "reviewer");
+        var correction = Message("still pending");
+        var tool = Message("tool data", "call", "tool");
+        var result = MemoryAwareCompactionService.FoldRepeatedText(
+            [status, status, status, other, correction, status, status, tool, tool, tool]);
+        Assert.HasCount(8, result);
+        Assert.Contains("3 times", result[0].ContentsJson!);
+        Assert.Contains("waiting", result[0].ContentsJson!);
+        Assert.DoesNotContain("3 times", status.ContentsJson!);
+        Assert.AreSame(other, result[1]);
+        Assert.AreSame(correction, result[2]);
+        Assert.AreSame(status, result[3]);
+        Assert.HasCount(3, result.Where(m => m == tool).ToList());
+    }
+
+    [TestMethod]
     public async Task HandoverStyleSamplesLongHistoryButChatStillSeesEveryDetail()
     {
         var (_, history) = History(32_000);
@@ -129,22 +226,27 @@ public sealed class MemoryLifecycleTests
         var chat = FakeChatClient.WithText("continuation");
         var service = new MemoryAwareCompactionService(NullLoggerFactory.Instance,
             new TestChatClientService(chat) { Decision = decision });
-        Assert.IsTrue((await service.CompactAsync(history, Config(), memory, new(), "default")).WasCompacted);
+        // Keep two real 32K turns in the summary input. The stale memory directory is excluded.
+        Assert.IsTrue((await service.CompactAsync(history, Config(1), memory, new(), "default")).WasCompacted);
         Assert.IsTrue(decision.Requests.Single().State.ToJsonString().Length < 4_000);
         StringAssert.Contains(chat.ReceivedMessages.Single().First().Text, "one short line");
         Assert.IsTrue(chat.ReceivedMessages.Single().Last().Text.Length > 64_000);
     }
 
     [TestMethod]
-    public async Task CompactionForcedSplitExtractsAndSkipsSystemMemory()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task CompactionForcedSplitExcludesInjectedEvidence(bool graph)
     {
-        var (host, history) = History();
+        var (host, history) = History(graph: graph);
         var memory = Substitute.For<IAgentMemoryService>();
         memory.ExtractMemoriesAsync(Arg.Any<IList<ChatMessage>>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<MemoryEntry>());
         memory.GetMemoryIndexAsync(Arg.Any<CancellationToken>()).Returns(new MemoryIndex());
         var config = Config(100);
-        var service = new MemoryAwareCompactionService(NullLoggerFactory.Instance, new TestChatClientService(FakeChatClient.WithText("continuation")));
+        var chat = FakeChatClient.WithText("continuation");
+        var service = new MemoryAwareCompactionService(NullLoggerFactory.Instance, new TestChatClientService(chat));
         var result = await service.CompactAsync(history, config, memory, new(), "default");
+        Assert.IsFalse(chat.ReceivedMessages.SelectMany(messages => messages).Any(m => m.Text.Contains("graph-only evidence")));
         Assert.IsTrue(result.WasCompacted);
         await memory.Received(1).ExtractMemoriesAsync(Arg.Is<IList<ChatMessage>>(m => m.Count == 1 && m[0].Text.Contains("source")), Arg.Any<CancellationToken>());
         await host.Received(1).ReplaceThreadMessagesAsync("thread", Arg.Any<IEnumerable<StoredChatMessage>>());
@@ -188,12 +290,12 @@ public sealed class MemoryLifecycleTests
     }
 
     private static CompactionConfig Config(int keepLastN = 2) => new() { Enabled = true, MaxContextTokens = 100, Threshold = 0.5, KeepLastN = keepLastN };
-    private static (IFabrCoreAgentHost Host, FabrCoreChatHistoryProvider History) History(int length = 1000)
+    private static (IFabrCoreAgentHost Host, FabrCoreChatHistoryProvider History) History(int length = 1000, bool graph = false)
     {
         var host = Substitute.For<IFabrCoreAgentHost>();
         var messages = Enumerable.Range(0, 4).Select(i => new StoredChatMessage {
-            Role = i == 0 ? "system" : "user", AuthorName = i == 0 ? "agent-memory" : null,
-            ContentsJson = JsonSerializer.Serialize<List<AIContent>>([new TextContent("source " + new string('x', length))], AgentAbstractionsJsonUtilities.DefaultOptions)
+            Role = i == 0 && !graph ? "system" : "user", AuthorName = i == 0 ? (graph ? "agent-graphrag" : "agent-memory") : null,
+            ContentsJson = JsonSerializer.Serialize<List<AIContent>>([new TextContent(i == 0 && graph ? "graph-only evidence" : "source " + new string('x', length))], AgentAbstractionsJsonUtilities.DefaultOptions)
         }).ToList();
         host.GetThreadMessagesAsync("thread").Returns(messages);
         return (host, new FabrCoreChatHistoryProvider(host, "thread"));

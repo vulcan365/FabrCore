@@ -240,6 +240,30 @@ internal partial class AgentMemoryService : IAgentMemoryService
     {
         var result = new MemoryRecallResult();
 
+        // An explicit history reference resolves against today's scoped record, even after
+        // hot-index eviction. A stale reference must never turn into a fuzzy alternative.
+        const string prefix = "memory:";
+        if (query.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+            Guid.TryParseExact(query.AsSpan(prefix.Length), "N", out var id))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (alreadySurfacedIds?.Contains(id) == true) return result;
+            var entry = await _store.GetEntityByIdAsync(ScopeKey, id, ct);
+            if (entry is null || entry.Temperature == MemoryTemperature.Cold) return result;
+            var chunk = await _store.GetPrimaryChunkAsync(ScopeKey, id, ct);
+            if (chunk is null) return result;
+            entry.Content = chunk.Content;
+            entry.RecalledChunkId = chunk.ChunkId;
+            entry.RecalledChunkIndex = chunk.ChunkIndex;
+            result.WarmMemories.Add(entry);
+            var warning = _retriever.GetFreshnessWarning(new MemoryHeader {
+                MemoryId = id, Title = entry.Title, Type = entry.Type,
+                UpdatedAt = entry.UpdatedAt, IsPointInTime = entry.IsPointInTime
+            });
+            if (warning is not null) result.FreshnessWarnings.Add($"{entry.Title}: {warning}");
+            return result;
+        }
+
         // Step 1: Always fetch the hot index — minimal cost, needed for the planner.
         result.HotIndex = await _indexManager.GetIndexAsync(ScopeKey, ct);
 
@@ -625,7 +649,9 @@ internal partial class AgentMemoryService : IAgentMemoryService
         return _indexManager.GetIndexAsync(ScopeKey, ct);
     }
 
-    public string FormatRecallContext(MemoryRecallResult recall)
+    public string FormatRecallContext(MemoryRecallResult recall) => RenderRecallContext(recall);
+
+    internal static string RenderRecallContext(MemoryRecallResult recall)
     {
         if (recall.WarmMemories.Count == 0 && recall.HotIndex.Entries.Count == 0
             && recall.ArchiveResults.Count == 0 && recall.SummaryNodes.Count == 0)
@@ -853,7 +879,7 @@ internal partial class AgentMemoryService : IAgentMemoryService
         ct.ThrowIfCancellationRequested();
         // Recalled/system/tool text is not a new source of durable knowledge.
         messages = messages.Where(m => (m.Role == ChatRole.User || m.Role == ChatRole.Assistant)
-            && m.AuthorName != "agent-memory" && !string.IsNullOrWhiteSpace(StripMemoryContextMarkers(m.Text ?? ""))).ToList();
+            && m.AuthorName is not ("agent-memory" or "agent-graphrag") && !string.IsNullOrWhiteSpace(StripMemoryContextMarkers(m.Text ?? ""))).ToList();
         if (messages.Count == 0)
             return [];
 
@@ -924,11 +950,11 @@ internal partial class AgentMemoryService : IAgentMemoryService
             - verified facts about systems, processes, or domain
             - business rules, constraints, or policies stated or confirmed
             - corrections to prior assumptions
+            - dated milestones and explicit restart checkpoints needed across sessions. Store separate Observation snapshots by date. Include the date and subject in each title. Keep completed work, exact resume point and pending approvals together in the content and description, even if a later milestone supersedes one.
             - stable environmental context (system quirks, integration behaviors, access boundaries)
 
             What does NOT qualify:
-            - task progress, current work status, or in-flight details
-            - transient observations tied to a specific moment
+            - routine progress updates, transient observations or in-flight details without a milestone or explicit restart checkpoint
             - information already captured in the existing memories listed below
             - vague impressions without specific actionable content
             - anything that restates what was just asked or answered without adding durable context

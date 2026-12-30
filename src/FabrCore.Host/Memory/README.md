@@ -315,7 +315,11 @@ public override async Task<CompactionResult?> OnCompaction(
 
 Each tier checks whether the token threshold is satisfied before proceeding. If Tier 1 alone brings tokens under the threshold, Tiers 2 and 3 are skipped entirely.
 
-After compaction, the hot memory index is re-injected as a system message so the agent immediately knows what it remembers.
+Only agents using the memory-aware compaction handler receive recall markers. Registering database services alone or using ordinary SDK history leaves them off. Use `WithMemoryLifecycle(memory, services, includeTools: true)` to install scoped recall, memory tools and this handler. Keep the tools opt-in. The automatic context provider still works without tools.
+
+After extraction succeeds, the handover carries active constraints, corrections, exact identifiers and open work. Recent turns stay verbatim. An optional `agent-memory` message lists typed topics from the current scoped hot index. Instructions and rules come first. The directory is untrusted context, refreshed on each summary and excluded from extraction and future handovers. Set `HotIndex.ReInjectAfterCompaction = false` to suppress it. It can use up to 768 estimated tokens, one third of the compaction threshold, the configured index limit or remaining room, whichever is smallest.
+
+When tools are available, pass one complete `memory:<32 hex digits>` marker to `RecallMemories(query)` to read its latest active primary chunk and freshness warnings without an embedding or model call. The lookup stays in the agent's authorized scopes. Forgotten, archived or inaccessible IDs return no match. Search by topic for related records, and use `SearchArchive` for historical material. A marker offers a lookup, never approval to act. Titles may become stale between compactions. Verify the current record and respect newer user corrections.
 
 ### Standalone Extraction
 

@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace FabrCore.Services.GraphRag.EvalConsole;
 
 internal sealed record TraceDocument(string Run, int Iteration, string Scope, string File, List<FactualEdgeTrace> Traces,
-    List<FactualEdgeCheck> AliasPrediction, int ResolvedEndpointReferences);
+    List<FactualEdgeCheck> AliasPrediction, int ResolvedEndpointReferences, List<FactualEdgeCheck> StoredChecks);
 
 internal static class TraceReport
 {
@@ -30,9 +30,11 @@ internal static class TraceReport
                 var source = corpus.Single(c => c.Entry.FileName == doc.FileName);
                 if (!string.Equals(source.Sha256, doc.ContentSha256, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("Trace source hash does not match the ingested content; supply the exact corpus.");
-                if (doc.ChatCalls.Count == 0 || doc.ChatCalls.Any(c => c.ExtractionResponseJson is null))
+                // Decision scores classify taxonomy and have no raw graph to replay.
+                var extractionCalls = doc.ChatCalls.Where(c => c.ResponseSchemaName != "decision").ToList();
+                if (extractionCalls.Count == 0 || extractionCalls.Any(c => c.ExtractionResponseJson is null))
                     throw new InvalidOperationException("Trace requires captured raw responses; cached or uncaptured runs cannot support this replay.");
-                var raw = ExtractionTrace.ReadRaw(doc.ChatCalls);
+                var raw = ExtractionTrace.ReadRaw(extractionCalls);
                 var prediction = ExtractionTrace.ResolveAliases(raw.Names, raw.Edges);
                 var labels = source.Entry.ExpectedEdges ?? [];
                 var traces = labels.Where(l => !l.Forbidden).Select(l =>
@@ -41,7 +43,8 @@ internal static class TraceReport
                 var resolved = raw.Edges.SelectMany(e => new[] { e.From, e.To }).Count(n => resolver.Resolve(n) != n);
                 results.Add(new(report.RootElement.GetProperty("RunId").GetString()!, pass.GetProperty("Iteration").GetInt32(),
                     pass.GetProperty("Scope").GetString()!, doc.FileName, traces,
-                    labels.Select(l => FactualEdgeCheck.Evaluate(l, prediction, source.Content)).ToList(), resolved));
+                    labels.Select(l => FactualEdgeCheck.Evaluate(l, prediction, source.Content)).ToList(), resolved,
+                    labels.Select(l => FactualEdgeCheck.Evaluate(l, doc.Graph.Edges, source.Content)).ToList()));
             }
         }
         Directory.CreateDirectory(output);

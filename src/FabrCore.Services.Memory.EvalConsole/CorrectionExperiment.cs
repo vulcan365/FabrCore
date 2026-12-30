@@ -26,8 +26,9 @@ internal static class CorrectionExperiment
         var models = JsonSerializer.Deserialize<FabrCoreConfiguration>(await File.ReadAllTextAsync(
             values.GetValueOrDefault("models", config["Eval:ModelConfigurationPath"] ?? "fabrcore.json"), ct), json)!;
         using var logs = LoggerFactory.Create(b => b.AddSimpleConsole().SetMinimumLevel(LogLevel.Warning));
+        var decisions = DecisionEvaluation.Configure(models, values.GetValueOrDefault("decisions", "auto"));
         var resolver = new LocalModelResolver(models);
-        var clients = new MeasuredClients(new FabrCoreChatClientService(config, logs, resolver));
+        var clients = new MeasuredClients(new FabrCoreChatClientService(config, logs, resolver), decisions);
         var embeddings = new MeasuredEmbeddings(new Embeddings(clients));
         var dimensions = (await embeddings.GetEmbeddings("Memory dimension probe")).Vector.Length;
         embeddings.Drain();
@@ -167,7 +168,7 @@ internal static class CorrectionExperiment
         var binaryHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(typeof(IAgentMemoryService).Assembly.Location, ct)));
         async Task Save() => await File.WriteAllTextAsync(Path.Combine(directory, "report.json"), JsonSerializer.Serialize(new
         {
-            Version = chunkWindows ? "chunk-windows-v1" : lateCorrection ? "late-correction-v1" : chunkPreview ? "chunk-preview-v1" : selectiveChunks ? "selective-chunks-v1" : groupedChunks ? "chunk-coverage-v2" : multiChunk ? "multi-chunk-v2" : delayedBody ? "body-position-v1" : sparseHeaders ? "sparse-headers-v2" : sameType ? "same-type-v2" : "correction-v4", HeaderMode = headerMode, EvidenceChunkIndex = groupedChunks ? (int?)null : multiChunk ? 1 : 0, BodyFactOffset = delayedBody ? 145 : 0, CorrectionOffset = lateCorrection ? (int?)320 : null, Status = status, Scope = scope, Model = $"{model}:{(await resolver.GetModelConfigurationAsync(model)).Model}",
+            Version = chunkWindows ? "chunk-windows-v1" : lateCorrection ? "late-correction-v1" : chunkPreview ? "chunk-preview-v1" : selectiveChunks ? "selective-chunks-v1" : groupedChunks ? "chunk-coverage-v2" : multiChunk ? "multi-chunk-v2" : delayedBody ? "body-position-v1" : sparseHeaders ? "sparse-headers-v2" : sameType ? "same-type-v2" : "correction-v4", HeaderMode = headerMode, EvidenceChunkIndex = groupedChunks ? (int?)null : multiChunk ? 1 : 0, BodyFactOffset = delayedBody ? 145 : 0, CorrectionOffset = lateCorrection ? (int?)320 : null, Status = status, Decisions = decisions, Scope = scope, Model = $"{model}:{(await resolver.GetModelConfigurationAsync(model)).Model}",
             EmbeddingModel = (await resolver.GetModelConfigurationAsync("embeddings")).Model, MemoryBinaryHash = binaryHash,
             MemoryCount = groupedChunks ? facts.Count - (selectiveChunks ? 7 : 4) : facts.Count, FactCount = facts.Count, HeaderScanLimit = 200, Variants = variants.Select(v => new { v.Budget, v.Diverse, v.Hybrid, v.Preview, v.Matched }), Mutations = mutations,
             ChunkCounts = chunkCounts, SelectionModes = selectionModes, SkipModes = skipModes, ChunkPreviews = chunkPreviews, TailModes = tailModes, FactOffsets = chunkPreview ? new[] { 0, 145, 0, 145, 0, 145, 0, 145 } : null, CompactIds = true, MinimalSelection = true, Verification = false, RecentIds = recentIds,
@@ -345,7 +346,7 @@ internal static class CorrectionExperiment
             }
             status = "complete"; await Save();
             Console.WriteLine(Path.Combine(directory, "report.json"));
-            return allCandidatePassed ? 0 : 2;
+            return allCandidatePassed && decisions.Passed ? 0 : 2;
         }
         catch { status = ct.IsCancellationRequested ? "cancelled" : "failed"; await Save(); throw; }
     }

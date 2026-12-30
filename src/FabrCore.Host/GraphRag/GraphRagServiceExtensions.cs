@@ -52,6 +52,11 @@ public static class GraphRagServiceExtensions
             ExtractionModelName = extractionModelName
         });
 
+        services.AddSingleton<DomainIntentClassifier>(sp =>
+            new DomainIntentClassifier(sp.GetRequiredService<IFabrCoreChatClientService>(),
+                ct => GraphRagDomainPlugin.GetDomainsWithDescriptionsAsync(
+                    sp.GetRequiredService<IConfiguration>().GetConnectionString(connectionStringName)!, ct),
+                sp.GetRequiredService<ILogger<DomainIntentClassifier>>(), fallbackModel: "default"));
 
         // Action audit log. Plain DB service writing to grag.ActionAudit.
         // Registered before the services that consume it.

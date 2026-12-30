@@ -4,6 +4,13 @@ Runs the production Memory services against an existing SQL VECTOR database and 
 FabrCore models. No web host is needed. Each run/pass uses a new scope; reports and SQL rows
 are retained. This never creates/drops a database or cleans unrelated scopes.
 
+All model-backed evaluations accept `--decisions off|auto|required`. For the
+SQL-backed `run` command, `--planner true` exercises retrieval planning and
+`--mode harness --memory-chars 2048` limits the injected context. Defaults
+remain planner off and 12000 characters. The [comparison guide](../../docs/evals/decision-harness.md)
+covers the SQL-free 200-header test, the combined GraphRAG and memory harness,
+and running the memory matrix with a Decision deployment.
+
 ## Configuration
 
 Create the ignored `appsettings.local.json` in this project:
@@ -40,6 +47,7 @@ dotnet run --project src/FabrCore.Services.Memory.EvalConsole -- compare --basel
 | code | Save/recall through `IAgentMemoryService`, then rebuild the DI graph | Required evidence in retrieved content |
 | tools | Actual `AIFunction` invocation of the plugin's save and recall tools | Same retrieval score; tool calls are scripted, not model-selected |
 | extract | Live extraction of each source session, SQL persistence, fresh-service recall | Same retrieval score |
+| continuity | Two memory-aware compactions with an intervening correction, then a service restart and exact tool reads | Handover and approval retention, verbatim tail, bounded unique references, scoped recall and no model calls for exact reads |
 | compact | Production memory-aware compaction over an in-process history transport, then fresh-service recall | Same retrieval score plus history reduction and checkpoint retention |
 | harness | Real `FabrCoreHarnessAgent` with the memory context provider and live model | Required evidence in the final answer; exact `UNKNOWN` for abstention |
 

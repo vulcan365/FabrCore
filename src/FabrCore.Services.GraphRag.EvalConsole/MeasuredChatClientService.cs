@@ -20,7 +20,7 @@ internal sealed record ChatCallSample(string ModelAlias, long ElapsedMs, long? I
 /// <summary>Observes provider usage, with optional eval-only format adapters beneath the observer.</summary>
 internal sealed class MeasuredChatClientService(IFabrCoreChatClientService inner, bool captureResponses = false,
     bool useJsonObjectResponses = false, bool guideJsonObjectResponses = false,
-    bool normalizeJsonArrays = false) : IFabrCoreChatClientService
+    bool normalizeJsonArrays = false, DecisionEvaluation? decisions = null) : IFabrCoreChatClientService
 {
     private readonly ConcurrentQueue<ChatCallSample> _calls = new();
     private int active, peak;
@@ -48,11 +48,11 @@ internal sealed class MeasuredChatClientService(IFabrCoreChatClientService inner
             (DocumentMeasurements.Current?.ChatCalls ?? _calls).Enqueue(
                 new(name, ms, input, output, null, null, error) { ResponseSchemaName = "decision" });
             Interlocked.Decrement(ref active);
-        }, Started);
+        }, Started, decisions);
 
     public async Task<IChatClient> GetChatClient(string name, int networkTimeoutSeconds = 100)
     {
-        var client = await inner.GetChatClient(name, networkTimeoutSeconds);
+        var client = await PromptedSelectionClient.CreateAsync(inner, name, networkTimeoutSeconds);
         if (useJsonObjectResponses) client = new JsonObjectChatClient(client, guideJsonObjectResponses, normalizeJsonArrays);
         return new MeasuredChatClient(client, name, _calls, captureResponses, this);
     }

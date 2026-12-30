@@ -16,6 +16,28 @@ namespace FabrCore.Services.Memory.Tests.Unit;
 public sealed class AgentMemoryServiceTests
 {
     [TestMethod]
+    public async Task ExactRecallUsesCurrentScopedChunkAndNeverSubstitutesAStaleReference()
+    {
+        var f = new ServiceFixture();
+        var id = Guid.NewGuid();
+        var query = $"memory:{id:N}";
+        var entry = new MemoryEntry { Id = id, Title = "checkpoint", IsPointInTime = true };
+        f.Store.GetEntityByIdAsync(f.Scope, id, Arg.Any<CancellationToken>()).Returns(entry);
+        f.Store.GetPrimaryChunkAsync(f.Scope, id, Arg.Any<CancellationToken>())
+            .Returns(new MemoryChunkEntry { Content = "corrected value" });
+        f.Retriever.GetFreshnessWarning(Arg.Is<MemoryHeader>(h => h.IsPointInTime)).Returns("snapshot");
+        var result = await f.Service.RecallAsync(query);
+        Assert.AreEqual("corrected value", result.WarmMemories.Single().Content);
+        Assert.Contains("snapshot", result.FreshnessWarnings.Single());
+        Assert.IsEmpty((await f.Service.RecallAsync(query, new HashSet<Guid> { id })).WarmMemories);
+        entry.Temperature = MemoryTemperature.Cold;
+        Assert.IsEmpty((await f.Service.RecallAsync(query)).WarmMemories);
+        Assert.IsEmpty((await f.Service.RecallAsync($"memory:{Guid.NewGuid():N}")).WarmMemories);
+        await f.Planner.DidNotReceiveWithAnyArgs().CreatePlanAsync(default!, default!, default);
+        await f.Store.Received(1).GetPrimaryChunkAsync(f.Scope, id, Arg.Any<CancellationToken>());
+    }
+
+    [TestMethod]
     [DataRow(false, false)]
     [DataRow(true, false)]
     [DataRow(false, true)]
@@ -691,6 +713,7 @@ public sealed class AgentMemoryServiceTests
         var f = new ServiceFixture(services: services);
         Assert.IsEmpty(await f.Service.ExtractMemoriesAsync([
             new ChatMessage(ChatRole.User, "Thanks so much!"),
+            new ChatMessage(ChatRole.User, "private recall from graph") { AuthorName = "agent-graphrag" },
             new ChatMessage(ChatRole.Assistant, "private recall") { AuthorName = "agent-memory" }
         ]));
         Assert.IsFalse(decision.Requests.Single().State.ToJsonString().Contains("private recall"));

@@ -12,15 +12,15 @@ internal sealed record Call(string Model, long Ms, long? InputTokens, long? Outp
     public long? ReasoningTokens { get; init; }
     public string? ResponseSchemaName { get; init; }
 }
-internal sealed class MeasuredClients(IFabrCoreChatClientService inner) : IFabrCoreChatClientService
+internal sealed class MeasuredClients(IFabrCoreChatClientService inner, DecisionEvaluation? decisions = null) : IFabrCoreChatClientService
 {
     public ConcurrentQueue<Call> Calls { get; } = new();
     public async Task<IFabrCoreDecisionClient> GetDecisionClient(string name) =>
         new MeasuredDecisionClient(await inner.GetDecisionClient(name), (ms, input, output, error) =>
-            Calls.Enqueue(new(name, ms, input, output, error, null) { ResponseSchemaName = "decision" }));
+            Calls.Enqueue(new(name, ms, input, output, error, null) { ResponseSchemaName = "decision" }), evaluation: decisions);
 
     public async Task<IChatClient> GetChatClient(string name, int networkTimeoutSeconds = 100)
-        => new Client(await inner.GetChatClient(name, networkTimeoutSeconds), name, Calls);
+        => new Client(await PromptedSelectionClient.CreateAsync(inner, name, networkTimeoutSeconds), name, Calls);
     public Task<ModelConfiguration> GetModelConfigurationAsync(string name) => inner.GetModelConfigurationAsync(name);
     public Task<IEmbeddingGenerator<string, Embedding<float>>> GetEmbeddingsClient(string name) => inner.GetEmbeddingsClient(name);
 #pragma warning disable MEAI001
