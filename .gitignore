@@ -376,6 +376,9 @@ FodyWeavers.xsd
 .claude/
 /tmp
 
+# Optional repo-local SDK used by global.json
+/.dotnet/
+
 # Local evaluation credentials
 **/appsettings.local.json
 

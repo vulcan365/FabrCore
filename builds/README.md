@@ -1,6 +1,6 @@
 # Build and release
 
-Run from PowerShell 7 with Git and the SDK specified by `global.json` (10.0.302 with
+Run from PowerShell 7 with Git and the SDK specified by `global.json` (10.0.405 with
 patch roll-forward) installed. Scripts resolve repository paths
 relative to themselves, so they also work when invoked from another directory.
 

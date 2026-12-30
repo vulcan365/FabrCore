@@ -67,10 +67,11 @@ public class FabrCoreCopilotAgent : AgentApplication
         // An agent with its own sign-in gets a route that signs the person in with its handler before the turn goes on.
         foreach (var signingIn in catalog.Agents.Where(agent => agent.SignInConnectionName is not null))
         {
-            OnActivity(
+            AddRoute(
                 (context, _) => Task.FromResult(
                     context.Activity.Type == ActivityTypes.Message && catalog.Resolve(context.Identity) == signingIn),
                 OnMessageActivityAsync,
+                isInvokeRoute: false,
                 rank: RouteRank.Last,
                 autoSignInHandlers: [signingIn.Name]);
         }

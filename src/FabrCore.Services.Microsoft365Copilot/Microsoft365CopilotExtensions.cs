@@ -130,10 +130,10 @@ public static class Microsoft365CopilotExtensions
         // background activity queue, and the bridge agent itself.
         builder.AddAgent<FabrCoreCopilotAgent>();
 
-        if (options.TokenValidation.Enabled)
-        {
-            builder.Services.AddCopilotChannelAuthentication(options, agents);
-        }
+        // The SDK's HTTP adapter enforces authorization independently of the messaging routes.
+        builder.AddAgentAuthorization(
+            host => host.Services.AddCopilotChannelAuthentication(options, agents),
+            forceEnable: options.TokenValidation.Enabled);
 
         return builder;
     }

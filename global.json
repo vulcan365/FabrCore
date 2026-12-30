@@ -1,7 +1,8 @@
 {
   "sdk": {
-    "version": "10.0.302",
+    "version": "10.0.405",
     "rollForward": "latestPatch",
-    "allowPrerelease": false
+    "allowPrerelease": false,
+    "paths": ["$host$", ".dotnet"]
   }
 }

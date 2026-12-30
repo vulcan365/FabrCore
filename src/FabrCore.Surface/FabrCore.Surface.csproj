@@ -23,7 +23,7 @@
 		<PackageReference Include="Microsoft.Orleans.Client" Version="10.4.2" />
 		<PackageReference Include="Microsoft.Orleans.Streaming" Version="10.4.2" />
 		<PackageReference Include="AdaptiveCards" Version="3.1.0" />
-		<PackageReference Include="Markdig" Version="1.6.0" />
+		<PackageReference Include="Markdig" Version="1.8.0" />
 	</ItemGroup>
 
 
