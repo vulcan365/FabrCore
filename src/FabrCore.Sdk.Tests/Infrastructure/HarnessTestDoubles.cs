@@ -146,6 +146,7 @@ internal sealed class FakeAgentHost : IFabrCoreAgentHost
 
     /// <summary>Per-target reply text. Targets without an entry get an empty response.</summary>
     public Dictionary<string, Func<AgentMessage, string>> Responders { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, Func<AgentMessage, Task<string>>> AsyncResponders { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Per-target artificial latency, used to exercise delegation timeouts.</summary>
     public Dictionary<string, TimeSpan> Delays { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -168,7 +169,9 @@ internal sealed class FakeAgentHost : IFabrCoreAgentHost
         }
 
         var response = request.Response();
-        if (request.ToHandle is { Length: > 0 } handle && Responders.TryGetValue(handle, out var responder))
+        if (request.ToHandle is { Length: > 0 } destination && AsyncResponders.TryGetValue(destination, out var asyncResponder))
+            response.Message = await asyncResponder(request);
+        else if (request.ToHandle is { Length: > 0 } handle && Responders.TryGetValue(handle, out var responder))
         {
             response.Message = responder(request);
         }
@@ -251,8 +254,10 @@ internal sealed class FakeAgentHost : IFabrCoreAgentHost
     public Task<Dictionary<string, JsonElement>> GetCustomStateAsync()
         => Task.FromResult(new Dictionary<string, JsonElement>(CustomState));
 
+    public bool FailStateWrite { get; set; }
     public Task MergeCustomStateAsync(Dictionary<string, JsonElement> changes, IEnumerable<string> deletes)
     {
+        if (FailStateWrite) throw new IOException("Simulated checkpoint write failure.");
         foreach (var key in deletes)
         {
             CustomState.Remove(key);

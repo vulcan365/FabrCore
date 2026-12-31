@@ -107,6 +107,27 @@ public sealed class SurfaceWebSocketPrincipalContextTests
     }
 
     [TestMethod]
+    public async Task WorkAgentStatusRetainsTypedSnapshotAndChannel()
+    {
+        await using var harness = new Harness();
+        var context = await harness.Factory.GetOrCreateAsync(Principal);
+        var received = new ConcurrentQueue<AgentMessage>();
+        context.AgentMessageReceived += (_, message) => received.Enqueue(message);
+        var original = new AgentMessage
+        {
+            FromHandle = Agent, Channel = "reviews", MessageType = "_status", Message = "Reviewing",
+            DataType = "application/vnd.fabrcore.work-status+json",
+            Data = """{"schemaVersion":1,"tasksIncluded":true,"listRevision":3}"""u8.ToArray()
+        };
+        var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(original);
+        harness.Context.Receive(System.Text.Json.JsonSerializer.Deserialize<AgentMessage>(bytes)!);
+        var status = received.Single();
+        Assert.AreEqual(original.Channel, status.Channel);
+        Assert.AreEqual(original.DataType, status.DataType);
+        CollectionAssert.AreEqual(original.Data, status.Data);
+    }
+
+    [TestMethod]
     public async Task Progress_KeepsTheWaitAlive_AndAnAnswerEndsIt()
     {
         await using var harness = new Harness();

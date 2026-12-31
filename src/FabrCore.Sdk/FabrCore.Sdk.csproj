@@ -19,6 +19,7 @@
 	<ItemGroup>
 		<InternalsVisibleTo Include="FabrCore.Services.GraphRag.EvalConsole" />
 		<InternalsVisibleTo Include="FabrCore.Services.Memory.EvalConsole" />
+		<InternalsVisibleTo Include="FabrCore.WorkAgent.EvalConsole" />
 		<AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
 			<_Parameter1>FabrCore.Host</_Parameter1>
 		</AssemblyAttribute>

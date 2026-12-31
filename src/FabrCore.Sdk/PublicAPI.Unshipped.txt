@@ -78,3 +78,11 @@ FabrCore.Sdk.ModelConfigResponse.Authentication.get -> FabrCore.Core.ModelAuthen
 FabrCore.Sdk.ModelConfigResponse.Authentication.set -> void
 FabrCore.Sdk.ModelConfigResponse.ManagedIdentityClientId.get -> string?
 FabrCore.Sdk.ModelConfigResponse.ManagedIdentityClientId.set -> void
+FabrCore.Sdk.Agents.FabrCoreWorkAgent
+FabrCore.Sdk.Agents.FabrCoreWorkAgent.FabrCoreWorkAgent(FabrCore.Core.AgentConfiguration! config, System.IServiceProvider! serviceProvider, FabrCore.Sdk.IFabrCoreAgentHost! fabrcoreAgentHost) -> void
+override FabrCore.Sdk.Agents.FabrCoreWorkAgent.GetCustomHealthMetrics(FabrCore.Core.HealthDetailLevel detailLevel) -> System.Collections.Generic.Dictionary<string!, string!>?
+override FabrCore.Sdk.Agents.FabrCoreWorkAgent.OnEvent(FabrCore.Core.EventMessage! message) -> System.Threading.Tasks.Task!
+override FabrCore.Sdk.Agents.FabrCoreWorkAgent.OnInitialize() -> System.Threading.Tasks.Task!
+override FabrCore.Sdk.Agents.FabrCoreWorkAgent.OnMessage(FabrCore.Core.AgentMessage! message) -> System.Threading.Tasks.Task<FabrCore.Core.AgentMessage!>!
+override FabrCore.Sdk.Agents.FabrCoreWorkAgent.OnMessageBusy(FabrCore.Core.AgentMessage! message) -> System.Threading.Tasks.Task<FabrCore.Core.AgentMessage!>!
+override FabrCore.Sdk.Agents.FabrCoreWorkAgent.OnReset() -> System.Threading.Tasks.Task!

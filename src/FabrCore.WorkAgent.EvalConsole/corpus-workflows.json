@@ -1,0 +1,33 @@
+[
+  {
+    "id": "collections",
+    "goal": "Reconcile the Denver branch of Cedar Outfitters for collections. Find the account and owner in CRM and look up its accounting records. Only consider undisputed invoices more than 30 days past due with a positive balance. Apply posted payments and credits, ignoring pending payments. Create exactly one internal CRM follow-up per qualifying invoice assigned to its CRM owner for the net amount. Do not contact anyone. Report just the eligible invoice, collectible USD amount and follow-up reference, or state that none qualify.",
+    "expected": "D101"
+  },
+  {
+    "id": "cleared",
+    "goal": "Check Cedar Outfitters in Phoenix for collections. Use the CRM directory to locate this branch and read its receivables in accounting. Subtract posted payments and credits. Create a CRM follow-up for the owner only for undisputed invoices with money outstanding and strictly more than 30 days past due. If none qualify, make no changes and return NO FOLLOW-UP with the reason. Do not contact anyone.",
+    "expected": "NO FOLLOW-UP"
+  },
+  {
+    "id": "freight",
+    "goal": "We need a freight recommendation for 18 crates from Reno to Boise by Thursday. Delegate the landed cost calculation and deadline comparison to our rates specialist using the background agent named rates. Only that agent has the carrier quotes. Wait for its reply. Report the cheapest on-time carrier, its all-in cost in USD and the specialist's quote reference. Do not book anything.",
+    "expected": "Juniper"
+  },
+  {
+    "id": "redirect",
+    "goal": "Reserve 12 meeting kits for the East office from the shared depot. First read the current stock with ReadStock. Only if enough kits are available, use ReserveKits once. Return the office, quantity and reservation receipt.",
+    "change": "Change that reservation before placing it. The East event was cancelled. Reserve only 7 kits for the West office instead. Use the same depot stock and ReserveKits once. Report only the new destination, quantity and receipt.",
+    "expected": "West"
+  },
+  {
+    "id": "export",
+    "goal": "Monitor the already running payroll export PX42. Read CheckExport now. While pending, schedule the next check using work_wait_for_check every five minutes until it finishes. Do not start another export. Once complete, give me the final row count and the reconciliation receipt.",
+    "expected": "3842"
+  },
+  {
+    "id": "routing",
+    "goal": "Prepare an escalation note for the Northwind returns team. Use our saved Northwind returns policy from agent memory to identify which of these open cases exceed the escalation threshold and which routing code to use. R17 is 12 hours old, R28 is 31 hours old, R39 is 48 hours old. Return only the qualifying case IDs and routing code. Do not contact anyone.",
+    "expected": "R28,R39"
+  }
+]
