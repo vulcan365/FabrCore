@@ -1,0 +1,4 @@
+[
+  {"id":"suppliers","goal":"Call the zero-argument RecordReview tool exactly once to record the preloaded supplier review. Return its receipt code.","expected":"SUP-431"},
+  {"id":"revision","goal":"List eligible supplier IDs from these approved suppliers and recommend one. S1 is domestic and S2 is foreign. Use only these facts.","change":"Limit the review to domestic suppliers and report only the eligible IDs.","expected":"domestic","steer":true}
+]

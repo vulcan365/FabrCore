@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../FabrCore.Host/FabrCore.Host.csproj" />
+    <Compile Include="../Eval/MeasuredDecisionClient.cs" Link="MeasuredDecisionClient.cs" />
+    <Compile Include="../FabrCore.Services.Memory.EvalConsole/LocalModelResolver.cs" Link="LocalModelResolver.cs" />
+    <Compile Include="../FabrCore.Services.Memory.EvalConsole/Measurements.cs" Link="Measurements.cs" />
+    <Compile Include="../FabrCore.Host/Memory/Services/MemorySchemaInitializer.cs" Link="MemorySchemaInitializer.cs" />
+    <Compile Include="../FabrCore.Sdk.Tests/Infrastructure/HarnessTestDoubles.cs" Link="HarnessTestDoubles.cs" />
+    <None Update="corpus*.json;appsettings*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

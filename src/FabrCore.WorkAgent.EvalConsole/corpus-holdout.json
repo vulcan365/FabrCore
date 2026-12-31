@@ -1,0 +1,4 @@
+[
+  {"id":"inventory","goal":"Use RecordReview exactly once for an inventory review. Include the receipt code in your final answer.","expected":"SUP-431"},
+  {"id":"revision-inventory","goal":"List eligible items from S1 perishable and S2 durable. Use only these facts.","change":"Limit the inventory review to perishable items and report only eligible IDs.","expected":"perishable","steer":true}
+]

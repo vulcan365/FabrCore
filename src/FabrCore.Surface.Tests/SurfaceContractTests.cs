@@ -3615,6 +3615,30 @@ public sealed class SurfaceContractTests
     }
 
     [Fact]
+    public async Task WorkAgentStatusRetainsThePayloadOutsideVisibleChat()
+    {
+        var context = new FakeSurfacePrincipalContext("owner1");
+        context.TrackedAgents.Add(new TrackedAgentInfo("owner1:assistant", "work-agent"));
+        var workspace = CreateWorkspace(context, new SurfaceOptions { ShowRunningAgentsByDefault = true });
+        await workspace.InitializeAsync(new FabrCore.Surface.Identity.SurfacePrincipalContext("owner1", "Principal One", true, "test"));
+        workspace.SelectAgent("owner1:assistant");
+        var message = new AgentMessage
+        {
+            FromHandle = "owner1:assistant", ToHandle = "owner1", MessageType = "_status",
+            Message = "Verifying records", DataType = "application/vnd.fabrcore.work-status+json",
+            Data = """{"schemaVersion":1,"tasksIncluded":true,"listRevision":2}"""u8.ToArray()
+        };
+        context.Raise(message);
+        var status = Assert.Single(workspace.Timeline);
+        Assert.False(status.DisplayInChat);
+        Assert.Equal(message.Data, status.SourceMessage!.Data);
+        Assert.Equal(message.DataType, status.SourceMessage.DataType);
+        Assert.True(Assert.Single(workspace.Agents).IsWorking);
+        context.Raise(new AgentMessage { FromHandle = message.FromHandle, ToHandle = "owner1", MessageType = "chat", Message = "Done" });
+        Assert.False(Assert.Single(workspace.Agents).IsWorking);
+    }
+
+    [Fact]
     public async Task SurfaceWorkspaceUsesSystemMessagesAsActivityNotChatBubbles()
     {
         var context = new FakeSurfacePrincipalContext("owner1");
